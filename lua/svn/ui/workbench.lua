@@ -517,6 +517,25 @@ local function setup_keymaps(ctx)
   map("a", function() do_add(ctx) end, "svn add")
   map("x", function() do_remove(ctx) end, "svn rm missing")
   map("R", function() do_revert(ctx) end, "Revert")
+  map("s", function()
+    local item = current_item(ctx)
+    if not item or item.kind ~= "entry" or not (item.entry.item == "conflicted" or item.entry.tree_conflicted) then
+      vim.notify("Select a conflict entry to resolve", vim.log.levels.WARN, { title = "opensvn" })
+      return
+    end
+    local e = item.entry
+    dialog.confirm(("Mark %s resolved?"):format(e.path), "Keeps the current working file (accept working).", "Mark resolved (accept working)", function(ok)
+      if not ok then return end
+      actions.resolve(ctx.session, e.path, "working", function(res)
+        if res.code ~= 0 then
+          error_ui.show(res, "Resolve failed")
+          return
+        end
+        vim.notify("Resolved " .. e.path, vim.log.levels.INFO, { title = "opensvn" })
+        refresh(ctx)
+      end)
+    end)
+  end, "Mark conflict resolved")
   map("L", function()
     require("svn.ui.log").open(ctx.session, { scope = "wc" })
   end, "Log")
