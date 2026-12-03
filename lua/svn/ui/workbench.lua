@@ -1,0 +1,655 @@
+local render = require "svn.ui.render"
+local layout = require "svn.ui.layout"
+local dialog = require "svn.ui.dialog"
+local help = require "svn.ui.help"
+local error_ui = require "svn.ui.error"
+local output_ui = require "svn.ui.output"
+local actions = require "svn.actions"
+local session_mod = require "svn.session"
+local diff = require "svn.diff"
+local encoding = require "svn.encoding"
+local config = require "svn.config"
+
+local M = {}
+
+local VIEW = "workbench"
+
+local SECTIONS = {
+  { key = "conflicted", title = "Conflicts" },
+  { key = "modified", title = "Modified" },
+  { key = "added", title = "Added" },
+  { key = "deleted", title = "Deleted" },
+  { key = "replaced", title = "Replaced" },
+  { key = "missing", title = "Missing" },
+  { key = "unversioned", title = "Unversioned" },
+}
+
+local function section_of(entry)
+  if entry.item == "conflicted" or entry.tree_conflicted then return "conflicted" end
+  if entry.item == "modified" or entry.props_modified then return "modified" end
+  if entry.item == "added" then return "added" end
+  if entry.item == "deleted" then return "deleted" end
+  if entry.item == "replaced" then return "replaced" end
+  if entry.item == "missing" then return "missing" end
+  if entry.item == "unversioned" then return "unversioned" end
+  return nil
+end
+
+local letter_hl = {
+  M = "SvnModified",
+  A = "SvnAdded",
+  D = "SvnDeleted",
+  R = "SvnReplaced",
+  C = "SvnConflict",
+  ["?"] = "SvnUnversioned",
+  ["!"] = "SvnMissing",
+  ["~"] = "SvnMissing",
+}
+
+function M.build_list(session, entries, state, width)
+  local c = config.get()
+  local lines, highlights, items = {}, {}, {}
+  local remote = session.remote_count and session.remote_count > 0 and ("  ↑" .. session.remote_count) or ""
+  table.insert(lines, ("WC %s  r%d%s"):format(vim.fn.fnamemodify(session.root, ":t"), session.revision or 0, remote))
+  table.insert(highlights, { line = 0, group = "SvnHeader" })
+  table.insert(items, { kind = "header" })
+
+  local grouped = {}
+  for _, section in ipairs(SECTIONS) do grouped[section.key] = {} end
+  for _, entry in ipairs(entries) do
+    local key = section_of(entry)
+    if key and (key ~= "unversioned" or c.status.show_unversioned) then
+      table.insert(grouped[key], entry)
+    end
+  end
+
+  local any = false
+  local path_width = math.max(16, width - 14)
+  for _, section in ipairs(SECTIONS) do
+    local list = grouped[section.key]
+    if #list > 0 then
+      any = true
+      local collapsed = state.collapsed[section.key]
+      table.insert(lines, ("%s %s (%d)"):format(collapsed and "▸" or "▾", section.title, #list))
+      table.insert(highlights, { line = #lines - 1, group = "SvnHeader" })
+      table.insert(items, { kind = "section", section = section.key })
+      if not collapsed then
+        for _, entry in ipairs(list) do
+          local selectable = entry.item ~= "conflicted" and not entry.tree_conflicted
+          local mark
+          if selectable then
+            mark = state.selected[entry.path] and "[x]" or "[ ]"
+          else
+            mark = "[-]"
+          end
+          local badges = {}
+          if entry.props_modified or entry.props == "modified" then table.insert(badges, "P") end
+          if entry.tree_conflicted then table.insert(badges, "tree") end
+          local line = ("%s %s  %s"):format(mark, entry.letter or "?", render.truncate_middle(entry.path, path_width))
+          if #badges > 0 then line = line .. "  " .. table.concat(badges, ",") end
+          table.insert(lines, line)
+          table.insert(highlights, { line = #lines - 1, group = letter_hl[entry.letter] or "Comment" })
+          table.insert(items, { kind = "entry", entry = entry, section = section.key })
+        end
+      end
+    end
+  end
+  if not any then
+    table.insert(lines, "")
+    table.insert(lines, ("Working copy clean · r%d"):format(session.revision or 0))
+    table.insert(lines, "u update · L log · ? help")
+    table.insert(items, { kind = "empty" })
+  end
+  return { lines = lines, highlights = highlights, items = items }
+end
+
+local function selected_paths(ctx)
+  local paths = {}
+  for path in pairs(ctx.state.selected) do table.insert(paths, path) end
+  table.sort(paths)
+  return paths
+end
+
+local function entry_by_path(ctx, path)
+  for _, e in ipairs(ctx.session.entries) do
+    if e.path == path then return e end
+  end
+  return nil
+end
+
+local function update_winbar(ctx)
+  local status = ctx.session.busy and " · busy…" or ""
+  local remote = ctx.session.remote_count and ctx.session.remote_count > 0 and ("  ↑" .. ctx.session.remote_count) or ""
+  render.winbar(ctx.list_win, ("SVN workbench · r%d%s%s · ? help"):format(ctx.session.revision or 0, remote, status))
+  render.winbar(ctx.diff_win, "diff · Tab pane · ? help")
+end
+
+local function render_list(ctx)
+  if not vim.api.nvim_buf_is_valid(ctx.list_buf) then return end
+  local width = vim.api.nvim_win_get_width(ctx.list_win)
+  local built = M.build_list(ctx.session, ctx.session.entries, ctx.state, width)
+  ctx.line_items = built.items
+  render.set_buffer(ctx.list_buf, built)
+  update_winbar(ctx)
+  local cursor = vim.api.nvim_win_get_cursor(ctx.list_win)
+  if cursor[1] > #built.lines then
+    pcall(vim.api.nvim_win_set_cursor, ctx.list_win, { math.max(1, #built.lines), 0 })
+  end
+end
+
+local function current_item(ctx)
+  if not vim.api.nvim_win_is_valid(ctx.list_win) then return nil end
+  local row = vim.api.nvim_win_get_cursor(ctx.list_win)[1]
+  return ctx.line_items[row]
+end
+
+local function refresh(ctx)
+  ctx.session:refresh(function(err)
+    if err then
+      error_ui.show(err, "Refresh failed. Check :checkhealth svn.")
+      return
+    end
+    render_list(ctx)
+    local item = current_item(ctx)
+    if item and item.kind == "entry" then
+      require("svn.ui.workbench").preview(ctx, item.entry)
+    end
+  end)
+end
+
+local function set_diff(ctx, lines, highlights)
+  render.set_buffer(ctx.diff_buf, { lines = lines, highlights = highlights or {} })
+end
+
+function M.preview(ctx, entry)
+  if not entry then return end
+  ctx.preview_gen = (ctx.preview_gen or 0) + 1
+  local gen = ctx.preview_gen
+  local function stale() return gen ~= ctx.preview_gen or not vim.api.nvim_buf_is_valid(ctx.diff_buf) end
+  local fallback = config.get().encoding.fallback
+  if entry.item == "unversioned" then
+    local path = ctx.session.root .. "/" .. entry.path
+    local stat = vim.uv.fs_stat(path)
+    if not stat or stat.type ~= "file" then
+      set_diff(ctx, { "Unversioned directory.", "", "a add recursively   <CR> open" })
+      return
+    end
+    local ok, data = pcall(vim.fn.readfile, path)
+    if not ok then
+      set_diff(ctx, { "Unable to read file: " .. entry.path })
+      return
+    end
+    set_diff(ctx, diff.new_file_lines(entry.path, encoding.decode_lines(data, fallback)))
+    return
+  end
+  if entry.item == "missing" then
+    actions.cat_base(ctx.session, entry.path, function(res)
+      if stale() then return end
+      if res.code ~= 0 then
+        set_diff(ctx, { "File is missing locally.", "", "R revert   x schedule delete" })
+        return
+      end
+      local content = render.split_lines(res.stdout)
+      set_diff(ctx, diff.deleted_file_lines(entry.path, encoding.decode_lines(content, fallback)))
+    end)
+    return
+  end
+  actions.diff_path(ctx.session, entry.path, function(res)
+    if stale() then return end
+    if res.code ~= 0 then
+      set_diff(ctx, { "Diff failed: " .. vim.trim(res.stderr or "") })
+      return
+    end
+    if res.stdout == "" then
+      set_diff(ctx, { "No diff (property-only change or empty file)." })
+      return
+    end
+    local built = diff.render(res.stdout, fallback)
+    set_diff(ctx, built.lines, built.highlights)
+  end)
+end
+
+local function preview_current(ctx)
+  local item = current_item(ctx)
+  if item and item.kind == "entry" then
+    ctx.preview_gen = (ctx.preview_gen or 0) + 1
+    local gen = ctx.preview_gen
+    vim.defer_fn(function()
+      if gen ~= ctx.preview_gen then return end
+      if not layout.valid(VIEW) then return end
+      M.preview(ctx, item.entry)
+    end, 120)
+  end
+end
+
+local function toggle_selection(ctx)
+  local item = current_item(ctx)
+  if not item or item.kind ~= "entry" then return end
+  local e = item.entry
+  if e.item == "conflicted" or e.tree_conflicted then
+    vim.notify("Resolve the conflict first (<CR>)", vim.log.levels.WARN, { title = "opensvn" })
+    return
+  end
+  ctx.state.selected[e.path] = not ctx.state.selected[e.path] or nil
+  render_list(ctx)
+  local row = vim.api.nvim_win_get_cursor(ctx.list_win)[1]
+  local total = #ctx.line_items
+  if row < total then pcall(vim.api.nvim_win_set_cursor, ctx.list_win, { row + 1, 0 }) end
+end
+
+local function open_commit(ctx)
+  local paths = selected_paths(ctx)
+  if #paths == 0 then
+    vim.notify("Select files to commit (Space)", vim.log.levels.WARN, { title = "opensvn" })
+    return
+  end
+  local entries, unversioned, unversioned_dirs = {}, {}, {}
+  for _, p in ipairs(paths) do
+    local e = entry_by_path(ctx, p)
+    if e then
+      if e.item == "conflicted" or e.tree_conflicted then
+        vim.notify("Resolve conflicts before committing: " .. p, vim.log.levels.WARN, { title = "opensvn" })
+        return
+      end
+      if e.item == "missing" then
+        vim.notify("Schedule missing files for deletion first (x): " .. p, vim.log.levels.WARN, { title = "opensvn" })
+        return
+      end
+      if e.item == "unversioned" then
+        local stat = vim.uv.fs_stat(ctx.session.root .. "/" .. p)
+        if stat and stat.type == "directory" then
+          table.insert(unversioned_dirs, p)
+        else
+          table.insert(unversioned, p)
+          table.insert(entries, e)
+        end
+      else
+        table.insert(entries, e)
+      end
+    end
+  end
+  if #unversioned_dirs > 0 then
+    vim.notify("Add unversioned directories first (a): " .. table.concat(unversioned_dirs, ", "), vim.log.levels.WARN, { title = "opensvn" })
+    return
+  end
+  local function proceed()
+    local final_entries = {}
+    for _, p in ipairs(paths) do
+      local e = entry_by_path(ctx, p)
+      if e then table.insert(final_entries, e) end
+    end
+    require("svn.ui.commit").open(ctx.session, paths, final_entries, function()
+      ctx.state.selected = {}
+      refresh(ctx)
+    end)
+  end
+  if #unversioned > 0 then
+    local preview = table.concat(vim.list_slice(unversioned, 1, 3), ", ")
+    if #unversioned > 3 then preview = preview .. (" … (+%d)"):format(#unversioned - 3) end
+    dialog.confirm(("Add %d unversioned file(s) and commit?"):format(#unversioned), preview, "Add & Continue", function(ok)
+      if not ok then return end
+      actions.add(ctx.session, unversioned, function(res)
+        if res.code ~= 0 then
+          error_ui.show(res, "svn add failed")
+          return
+        end
+        ctx.session:refresh(function()
+          render_list(ctx)
+          proceed()
+        end)
+      end)
+    end)
+  else
+    proceed()
+  end
+end
+
+local function do_revert(ctx)
+  local paths = selected_paths(ctx)
+  if #paths == 0 then
+    local item = current_item(ctx)
+    if item and item.kind == "entry" then paths = { item.entry.path } end
+  end
+  local revertable = {}
+  local added = {}
+  for _, p in ipairs(paths) do
+    local e = entry_by_path(ctx, p)
+    if e and e.item ~= "unversioned" and e.item ~= "external" and e.item ~= "ignored" then
+      table.insert(revertable, p)
+      if e.item == "added" then table.insert(added, p) end
+    end
+  end
+  if #revertable == 0 then
+    vim.notify("No revertable selection", vim.log.levels.WARN, { title = "opensvn" })
+    return
+  end
+  local preview = table.concat(vim.list_slice(revertable, 1, 3), ", ")
+  if #revertable > 3 then preview = preview .. (" … (+%d)"):format(#revertable - 3) end
+  dialog.confirm(("Revert %d file(s)?"):format(#revertable), preview, ("Revert " .. #revertable .. " file(s)"), function(ok)
+    if not ok then return end
+    actions.revert(ctx.session, revertable, function(res)
+      if res.code ~= 0 then
+        error_ui.show(res, "Revert failed")
+        return
+      end
+      ctx.state.selected = {}
+      local msg = ("Reverted %d file(s)"):format(#revertable)
+      if #added > 0 then msg = msg .. " · added files kept as unversioned" end
+      vim.notify(msg, vim.log.levels.INFO, { title = "opensvn" })
+      refresh(ctx)
+    end)
+  end)
+end
+
+local function do_update(ctx)
+  local output = output_ui.open "svn update"
+  actions.update(ctx.session, {
+    accept = config.get().update.accept,
+    on_output = function(data, stderr) output.append(data, stderr) end,
+  }, function(res)
+    if res.code ~= 0 then
+      output.append("\nupdate failed\n", true)
+      local hint = "Update failed. Check the output or run svn update in a terminal."
+      if (res.stderr or ""):find("E195020", 1, true) then
+        hint = "Mixed-revision working copy or merge in progress. Update from the root and retry."
+      end
+      error_ui.show(res, hint)
+      return
+    end
+    ctx.session:refresh(function()
+      render_list(ctx)
+      local conflicts = {}
+      for _, e in ipairs(ctx.session.entries) do
+        if e.item == "conflicted" or e.tree_conflicted then table.insert(conflicts, e) end
+      end
+      if #conflicts > 0 then
+        ctx.state.collapsed.conflicted = false
+        render_list(ctx)
+        for i, it in ipairs(ctx.line_items) do
+          if it.kind == "entry" and (it.entry.item == "conflicted" or it.entry.tree_conflicted) then
+            pcall(vim.api.nvim_win_set_cursor, ctx.list_win, { i, 0 })
+            break
+          end
+        end
+        vim.notify(("Update produced %d conflict(s). Resolve them in Conflicts."):format(#conflicts), vim.log.levels.WARN, { title = "opensvn" })
+      else
+        vim.notify(("Updated · r%d"):format(ctx.session.revision or 0), vim.log.levels.INFO, { title = "opensvn" })
+        if not config.get().update.keep_output then
+          vim.defer_fn(function() output.close() end, 1500)
+        end
+      end
+      vim.cmd "checktime"
+    end)
+  end)
+end
+
+local function do_add(ctx)
+  local selected = selected_paths(ctx)
+  local files, dirs = {}, {}
+  for _, p in ipairs(selected) do
+    local e = entry_by_path(ctx, p)
+    if e and e.item == "unversioned" then
+      local path = ctx.session.root .. "/" .. p
+      local stat = vim.uv.fs_stat(path)
+      if stat and stat.type == "directory" then
+        table.insert(dirs, p)
+      else
+        table.insert(files, p)
+      end
+    end
+  end
+  if #files == 0 and #dirs == 0 then
+    vim.notify("Select unversioned entries first (Space)", vim.log.levels.WARN, { title = "opensvn" })
+    return
+  end
+  local function finish()
+    ctx.state.selected = {}
+    vim.notify(("Added %d path(s)"):format(#files + #dirs), vim.log.levels.INFO, { title = "opensvn" })
+    refresh(ctx)
+  end
+  local function add_files(next_fn)
+    if #files == 0 then return next_fn() end
+    actions.add(ctx.session, files, function(res)
+      if res.code ~= 0 then
+        error_ui.show(res, "svn add failed")
+        return
+      end
+      next_fn()
+    end)
+  end
+  if #dirs > 0 then
+    dialog.confirm(("Add %d directory tree(s) recursively?"):format(#dirs), table.concat(dirs, ", "), "Add directories", function(ok)
+      if not ok then return end
+      local remaining = #dirs
+      for _, d in ipairs(dirs) do
+        actions.add_recursive(ctx.session, d, function(res)
+          if res.code ~= 0 then
+            error_ui.show(res, "svn add directory failed")
+            return
+          end
+          remaining = remaining - 1
+          if remaining == 0 then add_files(finish) end
+        end)
+      end
+    end)
+  else
+    add_files(finish)
+  end
+end
+
+local function do_remove(ctx)
+  local selected = selected_paths(ctx)
+  if #selected == 0 then
+    local item = current_item(ctx)
+    if item and item.kind == "entry" and item.entry.item == "missing" then selected = { item.entry.path } end
+  end
+  local missing = {}
+  for _, p in ipairs(selected) do
+    local e = entry_by_path(ctx, p)
+    if e and e.item == "missing" then table.insert(missing, p) end
+  end
+  if #missing == 0 then
+    vim.notify("Select missing (!) entries to schedule deletion", vim.log.levels.WARN, { title = "opensvn" })
+    return
+  end
+  actions.remove(ctx.session, missing, function(res)
+    if res.code ~= 0 then
+      error_ui.show(res, "svn rm failed")
+      return
+    end
+    vim.notify(("Scheduled delete for %d file(s) · R reverts"):format(#missing), vim.log.levels.INFO, { title = "opensvn" })
+    refresh(ctx)
+  end)
+end
+
+local function toggle_fold(ctx, mode)
+  local item = current_item(ctx)
+  if not item then return end
+  local sec = item.section
+  if not sec then return end
+  if mode == "toggle" then
+    ctx.state.collapsed[sec] = not ctx.state.collapsed[sec] or nil
+  elseif mode == "close" then
+    ctx.state.collapsed[sec] = true
+  elseif mode == "open" then
+    ctx.state.collapsed[sec] = nil
+  end
+  render_list(ctx)
+end
+
+local function setup_keymaps(ctx)
+  local function map(lhs, fn, desc)
+    vim.keymap.set("n", lhs, fn, { buffer = ctx.list_buf, silent = true, nowait = true, desc = desc })
+  end
+  map("<Space>", function() toggle_selection(ctx) end, "Toggle selection")
+  map("S", function()
+    for _, e in ipairs(ctx.session.entries) do
+      if e.item ~= "conflicted" and not e.tree_conflicted and e.item ~= "missing" then ctx.state.selected[e.path] = true end
+    end
+    render_list(ctx)
+  end, "Select all")
+  map("gS", function()
+    ctx.state.selected = {}
+    render_list(ctx)
+  end, "Clear selection")
+  map("d", function() vim.api.nvim_set_current_win(ctx.diff_win) end, "Focus diff")
+  map("<Tab>", function() layout.focus_cycle({ ctx.list_win, ctx.diff_win }) end, "Cycle panes")
+  map("<S-Tab>", function() layout.focus_reverse_cycle({ ctx.list_win, ctx.diff_win }) end, "Cycle panes")
+  map("r", function() refresh(ctx) end, "Refresh")
+  map("u", function() do_update(ctx) end, "Update")
+  map("U", function()
+    update_winbar(ctx)
+    ctx.session:check_remote(function(err, count)
+      if err then
+        error_ui.show(err, "Remote check failed")
+        update_winbar(ctx)
+        return
+      end
+      if count == 0 then
+        vim.notify("Up to date", vim.log.levels.INFO, { title = "opensvn" })
+      else
+        vim.notify(("%d remote change(s)%s"):format(count, ctx.session.remote_against and (" · r" .. ctx.session.remote_against) or ""), vim.log.levels.INFO, { title = "opensvn" })
+      end
+      render_list(ctx)
+    end)
+  end, "Check remote")
+  map("c", function() open_commit(ctx) end, "Commit selection")
+  map("a", function() do_add(ctx) end, "svn add")
+  map("x", function() do_remove(ctx) end, "svn rm missing")
+  map("R", function() do_revert(ctx) end, "Revert")
+  map("L", function()
+    require("svn.ui.log").open(ctx.session, { scope = "wc" })
+  end, "Log")
+  map("?", function() help.open "workbench" end, "Help")
+  map("q", function()
+    if ctx.augroup then pcall(vim.api.nvim_del_augroup_by_id, ctx.augroup) end
+    if ctx.unsubscribe then ctx.unsubscribe() end
+    layout.close_view(VIEW)
+  end, "Close")
+  map("<CR>", function()
+    local item = current_item(ctx)
+    if not item or item.kind ~= "entry" then return end
+    local e = item.entry
+    if e.item == "conflicted" or e.tree_conflicted then
+      require("svn.ui.conflict").open(ctx.session, e, function() refresh(ctx) end)
+      return
+    end
+    layout.open_in_previous_tab(ctx.session.root .. "/" .. e.path)
+  end, "Open file / merge conflict")
+  map("za", function() toggle_fold(ctx, "toggle") end, "Toggle fold")
+  map("zc", function() toggle_fold(ctx, "close") end, "Fold section")
+  map("zo", function() toggle_fold(ctx, "open") end, "Unfold section")
+  map("zM", function()
+    for _, s in ipairs(SECTIONS) do ctx.state.collapsed[s.key] = true end
+    render_list(ctx)
+  end, "Fold all")
+  map("zR", function()
+    ctx.state.collapsed = {}
+    render_list(ctx)
+  end, "Unfold all")
+end
+
+local function setup_autocmds(ctx)
+  ctx.augroup = vim.api.nvim_create_augroup("svn-workbench-" .. ctx.list_buf, { clear = true })
+  vim.api.nvim_create_autocmd("BufWritePost", {
+    group = ctx.augroup,
+    callback = function(args)
+      if not config.get().status.refresh_on_write then return end
+      local name = vim.api.nvim_buf_get_name(args.buf)
+      if name:sub(1, #ctx.session.root) ~= ctx.session.root then return end
+      if ctx.refresh_timer then
+        pcall(vim.uv.timer_stop, ctx.refresh_timer)
+      end
+      ctx.refresh_timer = vim.defer_fn(function()
+        if layout.valid(VIEW) then refresh(ctx) end
+      end, config.get().status.debounce_ms)
+    end,
+  })
+  vim.api.nvim_create_autocmd("VimResized", {
+    group = ctx.augroup,
+    callback = function()
+      if layout.valid(VIEW) then render_list(ctx) end
+    end,
+  })
+  vim.api.nvim_create_autocmd("BufWipeout", {
+    group = ctx.augroup,
+    buffer = ctx.list_buf,
+    callback = function()
+      if ctx.unsubscribe then ctx.unsubscribe() end
+      pcall(vim.api.nvim_del_augroup_by_id, ctx.augroup)
+    end,
+  })
+end
+
+function M.open()
+  require("svn").ensure_setup()
+  session_mod.open(vim.uv.cwd(), function(err, sess)
+    if err then
+      error_ui.show(err, "Not an svn working copy")
+      return
+    end
+    M.open_session(sess)
+  end)
+end
+
+function M.open_session(sess)
+  local view = layout.valid(VIEW)
+  if view and view.ctx then
+    vim.api.nvim_set_current_tabpage(view.tab)
+    refresh(view.ctx)
+    return
+  end
+  local created_view
+  created_view = layout.open_tab(VIEW, function(v)
+    local list_buf = render.scratch "workbench-list"
+    local diff_buf = render.scratch("workbench-diff", { readonly = true, filetype = "diff" })
+    local list_win = vim.api.nvim_get_current_win()
+    vim.api.nvim_win_set_buf(list_win, list_buf)
+    render.set_win_opts(list_win)
+    local mode = layout.split_mode()
+    if mode == "horizontal" then
+      vim.cmd "vsplit"
+    else
+      vim.cmd "split"
+    end
+    local diff_win = vim.api.nvim_get_current_win()
+    vim.api.nvim_win_set_buf(diff_win, diff_buf)
+    render.set_win_opts(diff_win)
+    if mode == "horizontal" then
+      vim.api.nvim_win_set_width(list_win, config.get().ui.sidebar_width)
+    else
+      vim.api.nvim_win_set_height(list_win, math.max(8, math.floor(vim.o.lines / 2)))
+    end
+    vim.api.nvim_set_current_win(list_win)
+    local ctx = {
+      session = sess,
+      list_buf = list_buf,
+      diff_buf = diff_buf,
+      list_win = list_win,
+      diff_win = diff_win,
+      state = { selected = {}, collapsed = {} },
+      line_items = {},
+    }
+    v.ctx = ctx
+    setup_keymaps(ctx)
+    setup_autocmds(ctx)
+    ctx.unsubscribe = sess:subscribe(function(event)
+      if not layout.valid(VIEW) then return end
+      if event == "busy" or event == "remote" then update_winbar(ctx) end
+    end)
+    vim.api.nvim_create_autocmd({ "CursorMoved", "CursorMovedI" }, {
+      group = ctx.augroup,
+      buffer = list_buf,
+      callback = function() preview_current(ctx) end,
+    })
+    update_winbar(ctx)
+  end)
+  refresh(created_view.ctx)
+end
+
+function M.refresh_if_open()
+  local view = layout.valid(VIEW)
+  if view and view.ctx then refresh(view.ctx) end
+end
+
+return M

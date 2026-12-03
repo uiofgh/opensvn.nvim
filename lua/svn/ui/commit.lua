@@ -1,0 +1,179 @@
+local render = require "svn.ui.render"
+local layout = require "svn.ui.layout"
+local dialog = require "svn.ui.dialog"
+local help = require "svn.ui.help"
+local error_ui = require "svn.ui.error"
+local actions = require "svn.actions"
+local messages = require "svn.messages"
+
+local M = {}
+
+local VIEW = "commit"
+
+function M.manifest_lines(entries)
+  local ordered = vim.deepcopy(entries)
+  table.sort(ordered, function(a, b) return a.path < b.path end)
+  local lines = { ("Commit %d file(s)"):format(#ordered), "" }
+  for _, e in ipairs(ordered) do
+    table.insert(lines, ("%s  %s"):format(e.letter or "M", e.path))
+  end
+  return lines
+end
+
+function M.normalize_message(lines)
+  local out = {}
+  for _, l in ipairs(lines) do
+    table.insert(out, (l:gsub("%s+$", "")))
+  end
+  while #out > 0 and out[#out] == "" do table.remove(out) end
+  return table.concat(out, "\n")
+end
+
+local function message_lines(buf)
+  return vim.api.nvim_buf_get_lines(buf, 0, -1, false)
+end
+
+function M.open(session, paths, entries, on_done)
+  if layout.valid(VIEW) then
+    vim.api.nvim_set_current_tabpage(layout.valid(VIEW).tab)
+    vim.notify("A commit is already open", vim.log.levels.WARN, { title = "opensvn" })
+    return
+  end
+  if not entries or #entries == 0 then
+    entries = {}
+    local map = {}
+    for _, e in ipairs(session.entries) do map[e.path] = e end
+    for _, p in ipairs(paths) do
+      table.insert(entries, map[p] or { path = p, letter = "M" })
+    end
+  end
+  layout.open_tab(VIEW, function(v)
+    local manifest_buf = render.scratch("commit-manifest", { readonly = true })
+    render.set_buffer(manifest_buf, render.build_lines(M.manifest_lines(entries)))
+    local manifest_win = vim.api.nvim_get_current_win()
+    vim.api.nvim_win_set_buf(manifest_win, manifest_buf)
+    render.set_win_opts(manifest_win)
+    vim.api.nvim_win_set_height(manifest_win, math.min(#entries + 3, 12))
+    vim.cmd "belowright split"
+    local msg_win = vim.api.nvim_get_current_win()
+    local msg_buf = render.scratch("commit-message", { filetype = "svncommit" })
+    vim.api.nvim_win_set_buf(msg_win, msg_buf)
+    vim.api.nvim_set_current_win(msg_win)
+    render.set_win_opts(msg_win)
+    vim.api.nvim_set_option_value("wrap", true, { win = msg_win })
+    vim.api.nvim_set_option_value("cursorline", false, { win = msg_win })
+    v.winbar = "SVN commit · <C-s> submit · q cancel · gh history · ? help"
+    render.winbar(msg_win, v.winbar)
+
+    local placeholder_ns = vim.api.nvim_create_namespace("svn-commit-placeholder-" .. msg_buf)
+    local function refresh_placeholder()
+      vim.api.nvim_buf_clear_namespace(msg_buf, placeholder_ns, 0, -1)
+      local lines = message_lines(msg_buf)
+      if #lines == 1 and lines[1] == "" then
+        vim.api.nvim_buf_set_extmark(msg_buf, placeholder_ns, 0, 0, {
+          virt_text = { { "Write commit message · <C-s> commit · q cancel · gh history", "Comment" } },
+          virt_text_pos = "eol",
+        })
+      end
+    end
+    refresh_placeholder()
+    vim.api.nvim_create_autocmd({ "TextChanged", "TextChangedI" }, {
+      buffer = msg_buf,
+      callback = refresh_placeholder,
+    })
+
+    local submitting = false
+    local function warn(msg)
+      vim.notify(msg, vim.log.levels.WARN, { title = "opensvn" })
+    end
+    local function cancel()
+      local msg = M.normalize_message(message_lines(msg_buf))
+      if msg == "" then
+        layout.close_view(VIEW)
+        return
+      end
+      dialog.confirm("Discard this commit message?", "The working copy will not be committed.", "Discard & close", function(ok)
+        if ok then layout.close_view(VIEW) end
+      end)
+    end
+    local function submit()
+      if submitting then
+        warn "Commit already in progress"
+        return
+      end
+      local msg = M.normalize_message(message_lines(msg_buf))
+      if msg == "" then
+        warn "Commit message is required"
+        vim.api.nvim_set_current_win(msg_win)
+        return
+      end
+      submitting = true
+      render.winbar(msg_win, "SVN commit · committing…")
+      actions.commit(session, paths, msg, function(res)
+        submitting = false
+        if res.code ~= 0 then
+          render.winbar(msg_win, v.winbar .. " · failed")
+          local err = (res.stderr or "") .. (res.stdout or "")
+          local hint = "Commit failed. See details; retry after fixing the cause."
+          if err:find("E155011", 1, true) or err:find("E160028", 1, true) or err:find("out of date", 1, true) then
+            hint = "Working copy is out of date. Update (u), then retry this commit."
+          elseif err:find("E170001", 1, true) or err:find("authorization", 1, true) or err:find("认证", 1, true) then
+            hint = "Authentication failed. Run an svn command in a terminal once to cache credentials."
+          end
+          error_ui.show(res, hint)
+          return
+        end
+        messages.add(msg)
+        local rev = res.revision and (" r" .. res.revision) or ""
+        vim.notify(("Committed%s (%d file(s))"):format(rev, #paths), vim.log.levels.INFO, { title = "opensvn" })
+        layout.close_view(VIEW)
+        if on_done then on_done() end
+      end)
+    end
+    local function insert_history()
+      local list = messages.list()
+      if #list == 0 then
+        warn "No recent messages"
+        return
+      end
+      local items = {}
+      for _, msg in ipairs(list) do
+        local first = vim.split(msg, "\n", { plain = true })[1] or msg
+        table.insert(items, render.truncate_middle(first, 80))
+      end
+      dialog.select(items, "Recent commit messages", function(choice)
+        if not choice then return end
+        local found
+        for _, msg in ipairs(list) do
+          local first = vim.split(msg, "\n", { plain = true })[1] or msg
+          if render.truncate_middle(first, 80) == choice then
+            found = msg
+            break
+          end
+        end
+        if not found then return end
+        local apply = function()
+          vim.api.nvim_buf_set_lines(msg_buf, 0, -1, false, vim.split(found, "\n", { plain = true }))
+        end
+        if M.normalize_message(message_lines(msg_buf)) == "" then
+          apply()
+        else
+          dialog.confirm("Replace the current commit message?", "The existing text will be overwritten.", "Replace message", function(ok)
+            if ok then apply() end
+          end)
+        end
+      end)
+    end
+    for _, b in ipairs { manifest_buf, msg_buf } do
+      vim.keymap.set("n", "<C-s>", submit, { buffer = b, silent = true })
+      vim.keymap.set("n", "q", cancel, { buffer = b, silent = true })
+      vim.keymap.set("n", "gh", insert_history, { buffer = b, silent = true })
+      vim.keymap.set("n", "?", function() help.open "commit" end, { buffer = b, silent = true })
+    end
+    vim.keymap.set("i", "<C-s>", submit, { buffer = msg_buf, silent = true })
+    vim.api.nvim_feedkeys(vim.api.nvim_replace_termcodes("i", true, false, true), "n", false)
+    v.manifest_buf, v.msg_buf = manifest_buf, msg_buf
+  end)
+end
+
+return M
