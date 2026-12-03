@@ -1,0 +1,96 @@
+local helpers = require "tests.helpers"
+local session = require "svn.session"
+local actions = require "svn.actions"
+
+local function open_session(path)
+  local done, s = false, nil
+  session.open(path, function(_, sess)
+    s = sess
+    done = true
+  end)
+  assert.is_true(helpers.wait_for(function() return done end))
+  return s
+end
+
+describe("actions", function()
+  if not helpers.has_svn() then
+    pending "svn/svnadmin not available"
+    return
+  end
+
+  it("commits only selected paths with depth empty", function()
+    local env = helpers.create_repo()
+    vim.fn.writefile({ "a" }, env.wc .. "/a.txt")
+    vim.fn.writefile({ "b" }, env.wc .. "/b.txt")
+    helpers.sh({ "svn", "add", "a.txt", "b.txt" }, { cwd = env.wc })
+    helpers.sh({ "svn", "commit", "-q", "-m", "base" }, { cwd = env.wc })
+    helpers.sh({ "svn", "update", "-q" }, { cwd = env.wc })
+    vim.fn.writefile({ "a changed" }, env.wc .. "/a.txt")
+    vim.fn.writefile({ "b changed" }, env.wc .. "/b.txt")
+    local s = open_session(env.wc)
+    local done, res = false, nil
+    actions.commit(s, { "a.txt" }, "only a", function(r)
+      res = r
+      done = true
+    end)
+    assert.is_true(helpers.wait_for(function() return done end))
+    assert.are.equal(0, res.code)
+    local st = helpers.sh({ "svn", "status" }, { cwd = env.wc })
+    local lines = vim.split(st.stdout, "\n", { plain = true })
+    local found_b, found_a = false, false
+    for _, l in ipairs(lines) do
+      if l:match "^M%s+b%.txt$" then found_b = true end
+      if l:match "^M%s+a%.txt$" then found_a = true end
+    end
+    assert.is_true(found_b)
+    assert.is_false(found_a)
+    assert.is_number(res.revision)
+  end)
+
+  it("adds and schedules deletion", function()
+    local env = helpers.create_repo()
+    vim.fn.writefile({ "a" }, env.wc .. "/a.txt")
+    helpers.sh({ "svn", "add", "a.txt" }, { cwd = env.wc })
+    helpers.sh({ "svn", "commit", "-q", "-m", "base" }, { cwd = env.wc })
+    local s = open_session(env.wc)
+    vim.fn.writefile({ "new" }, env.wc .. "/new.txt")
+    local done = false
+    actions.add(s, { "new.txt" }, function(res)
+      assert.are.equal(0, res.code)
+      done = true
+    end)
+    assert.is_true(helpers.wait_for(function() return done end))
+    vim.fn.delete(env.wc .. "/a.txt")
+    done = false
+    actions.remove(s, { "a.txt" }, function(res)
+      assert.are.equal(0, res.code)
+      done = true
+    end)
+    assert.is_true(helpers.wait_for(function() return done end))
+    local st = helpers.sh({ "svn", "status" }, { cwd = env.wc })
+    assert.is_truthy(st.stdout:find "D%s+a%.txt")
+    assert.is_truthy(st.stdout:find "A%s+new%.txt")
+  end)
+
+  it("reverse-merges a single file", function()
+    local env = helpers.create_repo()
+    vim.fn.writefile({ "v1" }, env.wc .. "/a.txt")
+    vim.fn.writefile({ "other" }, env.wc .. "/b.txt")
+    helpers.sh({ "svn", "add", "a.txt", "b.txt" }, { cwd = env.wc })
+    helpers.sh({ "svn", "commit", "-q", "-m", "r1" }, { cwd = env.wc })
+    helpers.sh({ "svn", "update", "-q" }, { cwd = env.wc })
+    vim.fn.writefile({ "v2" }, env.wc .. "/a.txt")
+    helpers.sh({ "svn", "commit", "-q", "-m", "r2" }, { cwd = env.wc })
+    helpers.sh({ "svn", "update", "-q" }, { cwd = env.wc })
+    local s = open_session(env.wc)
+    local done, res = false, nil
+    actions.merge_file(s, 2, "/a.txt", {}, function(r)
+      res = r
+      done = true
+    end)
+    assert.is_true(helpers.wait_for(function() return done end))
+    assert.are.equal(0, res.code)
+    local content = vim.fn.readfile(env.wc .. "/a.txt")[1]
+    assert.are.equal("v1", content)
+  end)
+end)
