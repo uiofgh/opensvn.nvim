@@ -119,6 +119,10 @@ function M.update(session, opts, cb)
     end,
   }, function(res)
     res.output = table.concat(output)
+    if res.code == 0 then
+      session.remote_count = 0
+      session.remote_checked_at = nil
+    end
     if cb then cb(res) end
   end)
 end

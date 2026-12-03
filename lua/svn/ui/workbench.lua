@@ -655,7 +655,7 @@ function M.open_session(sess)
       line_items = {},
     }
     v.ctx = ctx
-    setup_keymaps(ctx)
+    if config.get().keymaps.workbench then setup_keymaps(ctx) end
     setup_autocmds(ctx)
     ctx.unsubscribe = sess:subscribe(function(event)
       if not layout.valid(VIEW) then return end

@@ -3,7 +3,8 @@ local M = {}
 function M.setup(opts)
   local config = require "svn.config"
   config.setup(opts)
-  require("svn.ui.highlights").setup(config.get())
+  require("svn.ui.highlights").setup(config.get().highlights)
+  require("svn.messages").configure { limit = config.get().commit.message_history_size }
   return M
 end
 

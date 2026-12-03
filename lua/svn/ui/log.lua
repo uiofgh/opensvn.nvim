@@ -464,6 +464,7 @@ local function create_view(ctx)
     ctx.details_buf = render.scratch "log-details"
     vim.api.nvim_win_set_buf(ctx.details_win, ctx.details_buf)
     render.set_win_opts(ctx.details_win)
+    vim.api.nvim_set_option_value("wrap", true, { win = ctx.details_win })
     vim.cmd "split"
     ctx.diff_win = vim.api.nvim_get_current_win()
     ctx.diff_buf = render.scratch("log-diff", { readonly = true, filetype = "diff" })
@@ -473,7 +474,7 @@ local function create_view(ctx)
     vim.api.nvim_win_set_height(ctx.details_win, math.max(8, math.floor(vim.o.lines * 0.4)))
   end
   vim.api.nvim_set_current_win(ctx.list_win)
-  setup_keymaps(ctx)
+  if config.get().keymaps.log then setup_keymaps(ctx) end
   setup_autocmds(ctx)
   ctx.unsubscribe = ctx.session:subscribe(function(event)
     if not layout.valid(VIEW) then return end

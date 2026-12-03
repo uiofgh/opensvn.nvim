@@ -93,4 +93,68 @@ describe("actions", function()
     local content = vim.fn.readfile(env.wc .. "/a.txt")[1]
     assert.are.equal("v1", content)
   end)
+
+  it("updates, reports remote changes and resolves a text conflict", function()
+    local env = helpers.create_repo()
+    local wc2 = env.dir .. "/wc2"
+    helpers.sh({ "svn", "checkout", "-q", env.url, wc2 })
+    vim.fn.writefile({ "base" }, env.wc .. "/a.txt")
+    helpers.sh({ "svn", "add", "a.txt" }, { cwd = env.wc })
+    helpers.sh({ "svn", "commit", "-q", "-m", "r1" }, { cwd = env.wc })
+    helpers.sh({ "svn", "update", "-q" }, { cwd = env.wc })
+    helpers.sh({ "svn", "update", "-q" }, { cwd = wc2 })
+    local s = open_session(env.wc)
+    local done, count = false, nil
+    s:check_remote(function(err, c)
+      assert.is_nil(err)
+      count = c
+      done = true
+    end)
+    assert.is_true(helpers.wait_for(function() return done end))
+    assert.are.equal(0, count)
+    vim.fn.writefile({ "remote" }, wc2 .. "/a.txt")
+    helpers.sh({ "svn", "commit", "-q", "-m", "r2" }, { cwd = wc2 })
+    done = false
+    s:check_remote(function(err, c)
+      assert.is_nil(err)
+      count = c
+      done = true
+    end)
+    assert.is_true(helpers.wait_for(function() return done end))
+    assert.are.equal(1, count)
+    done = false
+    local res
+    actions.update(s, {}, function(r)
+      res = r
+      done = true
+    end)
+    assert.is_true(helpers.wait_for(function() return done end))
+    assert.are.equal(0, res.code)
+    assert.are.equal("remote", vim.fn.readfile(env.wc .. "/a.txt")[1])
+    vim.fn.writefile({ "local edit" }, env.wc .. "/a.txt")
+    vim.fn.writefile({ "remote edit" }, wc2 .. "/a.txt")
+    helpers.sh({ "svn", "commit", "-q", "-m", "r3" }, { cwd = wc2 })
+    helpers.sh({ "svn", "update", "--accept", "postpone" }, { cwd = env.wc, check = false })
+    done = false
+    s:refresh(function() done = true end)
+    assert.is_true(helpers.wait_for(function() return done end))
+    local conflicted = false
+    for _, e in ipairs(s.entries) do
+      if e.item == "conflicted" then conflicted = true end
+    end
+    assert.is_true(conflicted)
+    done = false
+    actions.resolve(s, "a.txt", "working", function(r)
+      res = r
+      done = true
+    end)
+    assert.is_true(helpers.wait_for(function() return done end))
+    assert.are.equal(0, res.code)
+    done = false
+    s:refresh(function() done = true end)
+    assert.is_true(helpers.wait_for(function() return done end))
+    for _, e in ipairs(s.entries) do
+      assert.are_not.equal("conflicted", e.item)
+    end
+  end)
 end)
