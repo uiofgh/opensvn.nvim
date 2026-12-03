@@ -1,5 +1,182 @@
 # opensvn.nvim
 
-A zero-dependency Neovim SVN TUI (work in progress).
+A zero-dependency SVN TUI for Neovim: status workbench, commit flow, log browser with reverse-merge, blame virtual text, update, conflict resolution and local revert.
 
-See `doc/opensvn.nvim.txt` for usage.
+Requires Neovim ≥ 0.10 and the `svn` command-line client (≥ 1.8). No runtime plugin dependencies.
+
+## Features
+
+- **Workbench** (`:Svn`): sectioned status (conflicts, modified, added, deleted, missing, unversioned), multi-select, per-entry diff preview, target commit, add/remove/revert.
+- **Commit tab**: read-only file manifest, multi-line message editor, recent-message history, targeted `svn commit` of the selected paths only.
+- **Log browser** (`:SvnLog`): file or working-copy history, paged loading, left revision list + right commit details and per-file diff. Reverse-merge a whole revision or a single file from a revision.
+- **Blame** (`:SvnBlame`): cycle off → current line → whole file virtual text (author · date · revision · log excerpt); `gB` opens the blamed revision.
+- **Update** (`:SvnUpdate` or `u` in the workbench): streaming `svn update --accept postpone`, conflict surfacing, manual remote check.
+- **Conflicts**: native Neovim diff layout with LOCAL/BASE/REMOTE panes and an editable merged result; quick `mine-full` / `base` / `theirs-full` accepts; tree conflicts can be marked resolved.
+- **Local revert**: revert selected status entries with a specific confirmation.
+
+## Requirements
+
+- Neovim 0.10+ (`vim.system`, extmarks, virtual text).
+- `svn` ≥ 1.8 on `$PATH`.
+- Optional: `iconv()` (built into Neovim) for GBK/GB18030 diff fallback.
+
+The plugin intentionally does **not** override your locale (`LC_ALL`, `LANG`). Doing so would break non-ASCII working-copy paths. Parsing relies on `--xml` output and exit codes, so localized svn messages do not matter.
+
+## Installation
+
+With lazy.nvim from GitHub:
+
+```lua
+{
+  "uiofgh/opensvn.nvim",
+  config = function() require("svn").setup() end,
+  cmd = { "Svn", "SvnLog", "SvnBlame", "SvnUpdate", "SvnRevert", "SvnResolve", "SvnCheckRemote" },
+  keys = {
+    { "<leader>gv", "<cmd>Svn<cr>", desc = "SVN workbench" },
+    { "<leader>gl", "<cmd>SvnLog<cr>", desc = "SVN log" },
+    { "<leader>gb", "<cmd>SvnBlame<cr>", desc = "SVN blame cycle" },
+    { "<leader>gu", "<cmd>SvnUpdate<cr>", desc = "SVN update" },
+  },
+}
+```
+
+Local development checkout:
+
+```lua
+{
+  dir = vim.fn.expand "~/work/opensvn.nvim",
+  name = "opensvn.nvim",
+  config = function() require("svn").setup() end,
+}
+```
+
+No global keymaps are created by default. All view keymaps are buffer-local.
+
+## Configuration
+
+Defaults (all optional):
+
+```lua
+require("svn").setup {
+  cli = { binary = "svn", non_interactive = true },
+  ui = { sidebar_width = 36, min_split_width = 100, min_log_split_width = 120 },
+  status = { show_unversioned = true, show_ignored = false, refresh_on_write = true, debounce_ms = 300 },
+  log = { page_size = 100, auto_load = true },
+  blame = { delay_ms = 150, max_width = 60, date_format = "%Y-%m-%d", excerpt_chars = 48, keymap = "gB" },
+  encoding = { fallback = { "gb18030", "gbk" }, binary = "placeholder" },
+  commit = { message_history_size = 50 },
+  update = { accept = "postpone", keep_output = false },
+  keymaps = { workbench = true, log = true, blame = true, commit = true },
+  highlights = {},
+}
+```
+
+Highlight groups (`SvnModified`, `SvnAdded`, `SvnConflict`, `SvnBlame`, `SvnDiffAdd`, …) are linked to standard groups by default and can be overridden through `highlights`.
+
+## Commands
+
+| Command | Description |
+|---|---|
+| `:Svn`, `:SvnStatus` | Open the status workbench for the current working copy |
+| `:SvnLog [path]` | Open the log view; current file when in a file buffer, otherwise the working copy. `:SvnLog --repo` forces working-copy scope |
+| `:SvnBlame` | Cycle blame mode: off → current line → whole file |
+| `:SvnUpdate` | Update the working copy to HEAD (`--accept postpone`) with streaming output |
+| `:SvnRevert [paths…]` | Revert local changes (current file when no paths) with confirmation |
+| `:SvnAdd [paths…]` | `svn add` paths (directories are added recursively) |
+| `:SvnRemove [paths…]` | Schedule deletion (`svn rm`) for paths |
+| `:SvnResolve [--accept=ARG] [path]` | Resolve a conflict (default `working`) |
+| `:SvnCheckRemote` | `svn status -u`; reports the remote change count |
+| `:SvnHelp` | Open `:help opensvn.nvim` |
+
+`<Plug>` mappings: `<Plug>(svn-workbench)`, `<Plug>(svn-log)`, `<Plug>(svn-blame-cycle)`, `<Plug>(svn-update)`, `<Plug>(svn-revert)`, `<Plug>(svn-resolve)`, `<Plug>(svn-check-remote)`.
+
+## Workbench keys
+
+| Key | Action |
+|---|---|
+| `<Space>` | Toggle selection and move down |
+| `S` / `gS` | Select all / clear selection |
+| `<CR>` | Open file; on a conflict, open the merge view |
+| `d` / `<Tab>` | Focus diff pane / cycle panes |
+| `r` | Refresh status |
+| `u` | Update (streaming) |
+| `U` | Check remote |
+| `c` | Commit selected files |
+| `a` | `svn add` selected unversioned entries |
+| `x` | `svn rm` selected missing entries |
+| `R` | Revert selected (or current) local changes |
+| `s` | Mark the selected conflict resolved (`accept working`) |
+| `L` | Open the log view (working-copy scope) |
+| `za` / `zc` / `zo` / `zM` / `zR` | Fold controls |
+| `?` / `q` | Help / close |
+
+## Log keys
+
+| Key | Action |
+|---|---|
+| `j` / `k` | Navigate revisions; details and diff follow |
+| `Tab` / `<S-Tab>` | Cycle panes |
+| `t` | Toggle file ↔ working-copy scope (when opened from a file) |
+| `l` | Load older revisions |
+| `R` | Reverse-merge the selected revision into the working copy |
+| `gf` | Reverse-merge the selected changed file from that revision |
+| `y` | Yank the revision |
+| `r` | Reload |
+| `?` / `q` | Help / close |
+
+Reverse merges leave local modifications for review; they are not committed automatically. On a mixed-revision working copy svn refuses to merge (`E195020`): update first.
+
+## Commit flow
+
+`c` in the workbench opens a commit tab:
+
+- The top pane lists the exact paths to be committed (read-only).
+- The bottom pane is the message editor (`<C-s>` submit, `q` cancel, `gh` recent messages).
+- Selected unversioned files are added first after a confirmation.
+- Only selected paths are passed to `svn commit --depth empty --targets <tmp> -F <msg> --encoding UTF-8`.
+- Failed commits keep the message and show a persistent error buffer with a recovery hint.
+
+## Blame
+
+- `:SvnBlame` cycles off → current line → whole file.
+- Annotations show `author · date · revision · log excerpt`.
+- Uncommitted lines show `Uncommitted · local change`.
+- `gB` (configurable via `blame.keymap`, set to `nil`/`""` to disable) opens the revision in the log view.
+
+## Conflicts
+
+Text conflicts open a merge tab:
+
+- Top: three-way native diff of `.mine` (LOCAL), `.r<OLD>` (BASE), `.r<NEW>` (REMOTE).
+- Bottom: the editable working file with conflict markers highlighted.
+- `<C-s>` saves, `s` saves and resolves (`accept working`), `1`/`2`/`3` accept mine-full/base/theirs-full, `[x`/`]x` jump between markers.
+- Tree conflicts (no artifact files) open the affected path and can be marked resolved in the workbench with `s`.
+
+## Encoding
+
+`svn diff` output is processed line by line: valid UTF-8 is kept; otherwise `gb18030` and `gbk` are attempted; undecodable/binary lines show a placeholder. Commit messages are written as UTF-8 and passed with `--encoding UTF-8`.
+
+## Integration notes
+
+- `vim-signify` (or any other sign provider) can stay enabled; opensvn.nvim does not register sign-column signs.
+- Operations that write `.svn/wc.db` (update, merge, revert, commit) are automatically covered by the FileWatcher suppression in `~/.config/nvim/lua/config/autocmds.lua`.
+- Status refreshes automatically after buffer writes inside the working copy (configurable).
+
+## Development
+
+```bash
+make test
+```
+
+Tests use plenary.nvim as a test-only dependency (`PLENARY_PATH`, default `~/.local/share/nvim/lazy/plenary.nvim`) and create temporary real SVN repositories with `svnadmin` for integration coverage. Set `PLENARY_PATH` if your checkout lives elsewhere.
+
+## Limitations
+
+- No lock/unlock, switch/relocate, cleanup, branch/tag browsing, revision graph, image diffs, property-conflict UI, or externals grouping.
+- Reverse merge requires network access and a non-mixed working copy.
+- Whole-file blame on very large files is cached but the first run may take a moment.
+- Windows is not explicitly tested.
+
+## License
+
+MIT

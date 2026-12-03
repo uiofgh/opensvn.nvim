@@ -602,7 +602,12 @@ end
 
 function M.open()
   require("svn").ensure_setup()
-  session_mod.open(vim.uv.cwd(), function(err, sess)
+  local path = vim.uv.cwd()
+  local name = vim.api.nvim_buf_get_name(0)
+  if name ~= "" and not name:match "^opensvn://" and vim.fn.filereadable(name) == 1 then
+    path = name
+  end
+  session_mod.open(path, function(err, sess)
     if err then
       error_ui.show(err, "Not an svn working copy")
       return

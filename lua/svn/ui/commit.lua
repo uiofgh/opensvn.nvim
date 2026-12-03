@@ -171,7 +171,7 @@ function M.open(session, paths, entries, on_done)
       vim.keymap.set("n", "?", function() help.open "commit" end, { buffer = b, silent = true })
     end
     vim.keymap.set("i", "<C-s>", submit, { buffer = msg_buf, silent = true })
-    vim.api.nvim_feedkeys(vim.api.nvim_replace_termcodes("i", true, false, true), "n", false)
+    vim.cmd "startinsert"
     v.manifest_buf, v.msg_buf = manifest_buf, msg_buf
   end)
 end

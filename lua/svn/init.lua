@@ -12,4 +12,14 @@ function M.ensure_setup()
   if not config.options then M.setup() end
 end
 
+function M.open()
+  M.ensure_setup()
+  require("svn.ui.workbench").open()
+end
+
+function M.blame_cycle(buf)
+  M.ensure_setup()
+  require("svn.ui.blame").cycle(buf or 0)
+end
+
 return M

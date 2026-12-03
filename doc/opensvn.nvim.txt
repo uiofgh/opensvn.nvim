@@ -1,0 +1,258 @@
+*opensvn.nvim*  Zero-dependency SVN TUI for Neovim
+
+==============================================================================
+CONTENTS                                                     *opensvn-contents*
+
+  1. Introduction ........................................|opensvn-intro|
+  2. Requirements ........................................|opensvn-req|
+  3. Setup ...............................................|opensvn-setup|
+  4. Commands ............................................|opensvn-commands|
+  5. Workbench ...........................................|opensvn-workbench|
+  6. Log view ............................................|opensvn-log|
+  7. Commit ..............................................|opensvn-commit|
+  8. Blame ...............................................|opensvn-blame|
+  9. Conflicts ...........................................|opensvn-conflict|
+ 10. Configuration .......................................|opensvn-config|
+ 11. Notes ...............................................|opensvn-notes|
+
+==============================================================================
+1. INTRODUCTION                                                *opensvn-intro*
+
+opensvn.nvim is an SVN TUI for Neovim built on Neovim 0.10+ features and the
+`svn` command-line client. It provides:
+
+  - a status workbench with selection, diff preview and targeted commits;
+  - file/working-copy log browsing with reverse-merge;
+  - blame virtual text;
+  - update with streaming output;
+  - conflict resolution using Neovim's native diff layout;
+  - local revert, add and schedule-delete.
+
+No runtime plugin dependencies.
+
+==============================================================================
+2. REQUIREMENTS                                                   *opensvn-req*
+
+  - Neovim 0.10 or newer.
+  - `svn` (Subversion) 1.8 or newer on `$PATH`.
+  - Optional: `iconv()` (built in) for GBK/GB18030 diff content.
+
+Locale variables are never overridden; svn XML output and exit codes are used
+for parsing.
+
+==============================================================================
+3. SETUP                                                       *opensvn-setup*
+
+Using lazy.nvim:
+
+>lua
+  {
+    "uiofgh/opensvn.nvim",
+    config = function() require("svn").setup() end,
+    cmd = { "Svn", "SvnLog", "SvnBlame", "SvnUpdate" },
+    keys = {
+      { "<leader>gv", "<cmd>Svn<cr>", desc = "SVN workbench" },
+      { "<leader>gl", "<cmd>SvnLog<cr>", desc = "SVN log" },
+      { "<leader>gb", "<cmd>SvnBlame<cr>", desc = "SVN blame cycle" },
+      { "<leader>gu", "<cmd>SvnUpdate<cr>", desc = "SVN update" },
+    },
+  }
+<
+
+Local development:
+
+>lua
+  {
+    dir = vim.fn.expand "~/work/opensvn.nvim",
+    name = "opensvn.nvim",
+    config = function() require("svn").setup() end,
+  }
+<
+
+No global keymaps are created by default. View keymaps are buffer-local.
+
+==============================================================================
+4. COMMANDS                                                 *opensvn-commands*
+
+                                                                       *:Svn*
+:Svn                    Open the status workbench for the current working copy.
+:SvnStatus              Alias for :Svn.
+
+                                                                   *:SvnLog*
+:SvnLog [path]          Open the log view. From a file buffer the file scope is
+                        used; from a non-file buffer (or with `--repo`) the
+                        working-copy scope is used.
+
+                                                                 *:SvnBlame*
+:SvnBlame               Cycle blame mode: off -> current line -> whole file.
+
+                                                                *:SvnUpdate*
+:SvnUpdate              Update the working copy to HEAD with `--accept
+                        postpone`, streaming output into a scratch split.
+
+                                                                *:SvnRevert*
+:SvnRevert [paths...]   Revert local changes with a specific confirmation.
+                        Uses the current file when no paths are given.
+
+                                                                   *:SvnAdd*
+:SvnAdd [paths...]      svn add paths (directories recursively).
+
+                                                                *:SvnRemove*
+:SvnRemove [paths...]   Schedule deletion (svn rm) for paths.
+
+                                                               *:SvnResolve*
+:SvnResolve [--accept=ARG] [path]
+                        Resolve a conflict. ARG defaults to `working`. Valid:
+                        base, working, mine-conflict, theirs-conflict,
+                        mine-full, theirs-full.
+
+                                                           *:SvnCheckRemote*
+:SvnCheckRemote         Run `svn status -u` and report the remote change count.
+
+                                                                  *:SvnHelp*
+:SvnHelp                Open this help file.
+
+Plug mappings:
+  <Plug>(svn-workbench)   <Plug>(svn-log)       <Plug>(svn-blame-cycle)
+  <Plug>(svn-update)      <Plug>(svn-revert)    <Plug>(svn-resolve)
+  <Plug>(svn-check-remote)
+
+==============================================================================
+5. WORKBENCH                                              *opensvn-workbench*
+
+The workbench opens in its own tab: a status list on the left and a diff
+preview on the right. Narrow terminals stack the diff below the list.
+
+                                                       *opensvn-workbench-keys*
+  <Space>    toggle selection (invalid on unresolved conflicts)
+  S / gS     select all / clear selection
+  <CR>       open the file; on a conflict open the merge view
+  d / <Tab>  focus the diff pane / cycle panes
+  r          refresh local status
+  u          update (streaming output, conflicts surfaced)
+  U          check remote (svn status -u)
+  c          commit selected files
+  a          svn add selected unversioned entries
+  x          svn rm selected missing entries
+  R          revert selected/current local changes
+  s          mark the selected conflict resolved (accept working)
+  L          open the log view (working-copy scope)
+  za/zc/zo/zM/zR  fold controls
+  ?          help
+  q          close
+
+Status letters: M modified, A added, D deleted, R replaced, C conflicted,
+? unversioned, ! missing, ~ obstructed. Property modifications show a `P`
+badge and tree conflicts a `tree` badge.
+
+==============================================================================
+6. LOG VIEW                                                     *opensvn-log*
+
+Two-pane layout: revisions on the left; commit details and changed files on
+the top right; the selected file diff below. At narrow widths the right side
+becomes a single combined detail pane.
+
+                                                           *opensvn-log-keys*
+  j / k       navigate revisions (details and diff follow)
+  <Tab>       cycle panes
+  <CR>        focus details (from the revision list)
+  t           toggle file <-> working-copy scope (when opened from a file)
+  l           load older revisions
+  R           reverse-merge the selected revision into the working copy
+  gf          reverse-merge the selected file from that revision only
+  y           yank the revision
+  r           reload
+  ? / q       help / close
+
+Reverse merges run `svn merge -c -REV URL@REV target` and leave the result as
+local modifications. They are never committed automatically. A mixed-revision
+working copy must be updated first (svn reports E195020).
+
+==============================================================================
+7. COMMIT                                                    *opensvn-commit*
+
+`c` in the workbench opens a commit tab with a read-only manifest and a
+multi-line message buffer.
+
+                                                         *opensvn-commit-keys*
+  <C-s>       submit commit
+  q           cancel (confirms when a message has been typed)
+  gh          insert a recent message
+  ?           help
+
+Selected unversioned files are added first after confirmation. Only selected
+paths are committed (`--depth empty --targets`), the message is written as
+UTF-8 (`-F` plus `--encoding UTF-8`). Failures keep the message and open a
+persistent error buffer with a recovery hint.
+
+==============================================================================
+8. BLAME                                                      *opensvn-blame*
+
+`:SvnBlame` cycles off -> current line -> whole file. Annotations show
+`author · date · revision · log excerpt`; uncommitted lines show
+`Uncommitted · local change`.
+
+`gB` (configurable) opens the blamed revision in the log view. Buffer writes
+invalidate the cache and refetch when blame is active.
+
+==============================================================================
+9. CONFLICTS                                               *opensvn-conflict*
+
+Text conflicts open a merge tab:
+
+  - top row: native three-way diff of `.mine` (LOCAL), `.rOLD` (BASE) and
+    `.rNEW` (REMOTE);
+  - bottom: the working file with conflict markers, editable and full width.
+
+                                                       *opensvn-conflict-keys*
+  <C-s>       save the merged file
+  s           save and resolve (accept working)
+  1 / 2 / 3   accept mine-full / base / theirs-full (with confirmation)
+  [x / ]x     previous / next conflict marker
+  q           close (confirms on unsaved edits)
+  ?           help
+
+Tree conflicts have no artifact files: the affected path is opened and the
+conflict can be marked resolved with `s` in the workbench (accept working).
+
+==============================================================================
+10. CONFIGURATION                                            *opensvn-config*
+
+>lua
+  require("svn").setup {
+    cli = { binary = "svn", non_interactive = true },
+    ui = { sidebar_width = 36, min_split_width = 100, min_log_split_width = 120 },
+    status = { show_unversioned = true, show_ignored = false, refresh_on_write = true, debounce_ms = 300 },
+    log = { page_size = 100, auto_load = true },
+    blame = { delay_ms = 150, max_width = 60, date_format = "%Y-%m-%d", excerpt_chars = 48, keymap = "gB" },
+    encoding = { fallback = { "gb18030", "gbk" }, binary = "placeholder" },
+    commit = { message_history_size = 50 },
+    update = { accept = "postpone", keep_output = false },
+    keymaps = { workbench = true, log = true, blame = true, commit = true },
+    highlights = {},
+  }
+<
+
+Highlight groups are linked to standard groups and can be overridden through
+`highlights`.
+
+==============================================================================
+11. NOTES                                                      *opensvn-notes*
+
+Encoding: svn diff output is processed line by line. Valid UTF-8 is kept;
+otherwise GB18030/GBK are attempted; undecodable or binary lines show a
+placeholder. Commit messages are UTF-8. Locale variables are not overridden.
+
+Integration: opensvn.nvim does not register sign-column signs, so
+vim-signify or similar can stay enabled. SVN operations that write
+`.svn/wc.db` are covered by the user's FileWatcher suppression rules.
+
+Health: `:checkhealth svn` checks the svn binary, Neovim version, working-copy
+detection and iconv availability.
+
+Development: `make test` (plenary.nvim test-only dependency; temporary real
+SVN repositories via svnadmin for integration tests).
+
+License: MIT.
+
+vim:tw=78:ts=8:ft=help:norl:

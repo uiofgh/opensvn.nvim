@@ -284,6 +284,10 @@ function M.disable(st)
   remove_keymap(st)
 end
 
+function M.state(buf)
+  return states[buf]
+end
+
 function M.cycle(buf)
   buf = buf or vim.api.nvim_get_current_buf()
   require("svn").ensure_setup()
