@@ -1,0 +1,318 @@
+local cli = require "svn.cli"
+local blame_model = require "svn.model.blame"
+local log_model = require "svn.model.log"
+local config = require "svn.config"
+
+local M = {}
+
+local states = {}
+
+local function notify(msg, level)
+  vim.notify(msg, level or vim.log.levels.INFO, { title = "opensvn" })
+end
+
+local function truncate_end(s, width)
+  if vim.fn.strdisplaywidth(s) <= width then return s end
+  local ell = "…"
+  local out = ""
+  local chars = vim.fn.strchars(s)
+  for i = 0, chars - 1 do
+    local ch = vim.fn.strcharpart(s, i, 1)
+    if vim.fn.strdisplaywidth(out .. ch .. ell) > width then break end
+    out = out .. ch
+  end
+  return out .. ell
+end
+
+function M.format_date(iso, fmt)
+  if not iso or iso == "" then return "" end
+  local y, mo, d, h, mi, s = iso:match "^(%d+)-(%d+)-(%d+)T(%d+):(%d+):(%d+)"
+  if not y then return iso:sub(1, 10) end
+  if not fmt or fmt == "%Y-%m-%d" then return iso:sub(1, 10) end
+  local epoch = os.time {
+    year = tonumber(y),
+    month = tonumber(mo),
+    day = tonumber(d),
+    hour = tonumber(h),
+    min = tonumber(mi),
+    sec = tonumber(s),
+    isdst = false,
+  }
+  return os.date(fmt, epoch)
+end
+
+function M.format(line, opts, message)
+  opts = opts or {}
+  if not line or line.is_local then return "Uncommitted · local change" end
+  local excerpt = message or line.message or ""
+  excerpt = excerpt:gsub("%s+", " ")
+  excerpt = excerpt:gsub("^%s*(.-)%s*$", "%1")
+  if opts.excerpt_chars and vim.fn.strchars(excerpt) > opts.excerpt_chars then
+    excerpt = vim.fn.strcharpart(excerpt, 0, opts.excerpt_chars) .. "…"
+  end
+  local parts = { line.author or "?", M.format_date(line.date, opts.date_format) }
+  if line.revision then table.insert(parts, "r" .. line.revision) end
+  if excerpt ~= "" then table.insert(parts, excerpt) end
+  local text = table.concat(parts, " · ")
+  if opts.max_width then text = truncate_end(text, opts.max_width) end
+  return text
+end
+
+local function available_width(st)
+  local width = st.opts.max_width or 60
+  local win = vim.fn.bufwinid(st.buf)
+  if win ~= -1 then
+    width = math.min(width, math.max(20, vim.api.nvim_win_get_width(win) - 8))
+  end
+  return width
+end
+
+local function clear_marks(st)
+  if vim.api.nvim_buf_is_valid(st.buf) then
+    vim.api.nvim_buf_clear_namespace(st.buf, st.ns, 0, -1)
+  end
+end
+
+local function cursor_row(st)
+  local win = vim.fn.bufwinid(st.buf)
+  if win == -1 then return nil end
+  return vim.api.nvim_win_get_cursor(win)[1]
+end
+
+local function set_mark(st, row, text, hl)
+  if not vim.api.nvim_buf_is_valid(st.buf) then return end
+  local line_count = vim.api.nvim_buf_line_count(st.buf)
+  row = math.max(1, math.min(row, line_count))
+  pcall(vim.api.nvim_buf_set_extmark, st.buf, st.ns, row - 1, 0, {
+    virt_text = { { text, hl } },
+    virt_text_pos = "eol",
+  })
+end
+
+local function render_current(st)
+  if st.mode ~= "current" then return end
+  clear_marks(st)
+  local row = cursor_row(st)
+  if not row then return end
+  local line = st.lines and st.lines[row]
+  if line then
+    local msg = line.revision and st.messages[line.revision] or nil
+    local text = M.format(line, vim.tbl_extend("force", {}, st.opts, { max_width = available_width(st) }), msg)
+    set_mark(st, row, text, line.is_local and "SvnBlameLocal" or "SvnBlame")
+  elseif st.loading then
+    set_mark(st, row, "blame loading…", "Comment")
+  end
+end
+
+local function render_full(st)
+  if st.mode ~= "full" then return end
+  clear_marks(st)
+  if not st.lines then
+    if st.loading then
+      local row = cursor_row(st)
+      if row then set_mark(st, row, "blame loading…", "Comment") end
+    end
+    return
+  end
+  local width = available_width(st)
+  for i, line in ipairs(st.lines) do
+    local msg = line.revision and st.messages[line.revision] or nil
+    local text = M.format(line, vim.tbl_extend("force", {}, st.opts, { max_width = width }), msg)
+    set_mark(st, i, text, line.is_local and "SvnBlameLocal" or "SvnBlame")
+  end
+end
+
+local function fetch_messages(st)
+  local revs, seen, list = {}, {}, {}
+  for _, line in pairs(st.lines or {}) do
+    if line.revision and not seen[line.revision] then
+      seen[line.revision] = true
+      table.insert(list, line.revision)
+    end
+  end
+  if #list == 0 then return end
+  table.sort(list)
+  local file = vim.api.nvim_buf_get_name(st.buf)
+  local args = { "log", "--xml" }
+  for _, rev in ipairs(list) do
+    table.insert(args, "-r")
+    table.insert(args, tostring(rev))
+  end
+  table.insert(args, "--")
+  table.insert(args, file)
+  local gen = st.gen
+  cli.run(args, {
+    cwd = vim.fs.dirname(file),
+    on_exit = function(res)
+      if gen ~= st.gen then return end
+      if res.code ~= 0 then return end
+      local ok, entries = pcall(log_model.parse, res.stdout)
+      if not ok then return end
+      for _, entry in ipairs(entries) do
+        st.messages[entry.revision] = entry.message
+      end
+      if st.mode == "current" then
+        render_current(st)
+      elseif st.mode == "full" then
+        render_full(st)
+      end
+    end,
+  })
+end
+
+local function fetch(st)
+  local file = vim.api.nvim_buf_get_name(st.buf)
+  if file == "" then
+    notify("Blame needs a file on disk", vim.log.levels.ERROR)
+    return
+  end
+  st.gen = (st.gen or 0) + 1
+  local gen = st.gen
+  st.loading = true
+  st.messages = st.messages or {}
+  if st.mode == "current" then render_current(st) end
+  if st.mode == "full" then render_full(st) end
+  cli.run({ "blame", "--xml", "--", file }, {
+    cwd = vim.fs.dirname(file),
+    on_exit = function(res)
+      if gen ~= st.gen then return end
+      st.loading = false
+      if res.code ~= 0 then
+        notify("Blame failed: " .. vim.trim(res.stderr or ""), vim.log.levels.ERROR)
+        M.disable(st)
+        return
+      end
+      local ok, lines = pcall(blame_model.parse, res.stdout)
+      if not ok then
+        notify("Failed to parse svn blame output", vim.log.levels.ERROR)
+        M.disable(st)
+        return
+      end
+      st.lines = lines
+      st.messages = {}
+      if st.mode == "current" then
+        render_current(st)
+      elseif st.mode == "full" then
+        render_full(st)
+      end
+      fetch_messages(st)
+    end,
+  })
+end
+
+local function open_commit(st)
+  if st.mode == "off" then
+    notify("Enable blame first (:SvnBlame)")
+    return
+  end
+  local row = cursor_row(st)
+  local line = row and st.lines and st.lines[row]
+  if not line then
+    notify("No blame information for this line")
+    return
+  end
+  if line.is_local then
+    notify("Uncommitted line has no revision")
+    return
+  end
+  local file = vim.api.nvim_buf_get_name(st.buf)
+  require("svn.session").open(file, function(err, sess)
+    if err then
+      notify("Not an svn working copy", vim.log.levels.ERROR)
+      return
+    end
+    require("svn.ui.log").open(sess, { scope = "file", file_path = file, revision = line.revision })
+  end)
+end
+
+local function ensure_keymap(st)
+  local key = config.get().blame.keymap
+  if key and key ~= "" then
+    vim.keymap.set("n", key, function() open_commit(st) end, {
+      buffer = st.buf,
+      silent = true,
+      desc = "opensvn: open blamed commit",
+    })
+    st.keymap = key
+  end
+end
+
+local function remove_keymap(st)
+  if st.keymap then
+    pcall(vim.keymap.del, "n", st.keymap, { buffer = st.buf })
+    st.keymap = nil
+  end
+end
+
+local function setup_autocmds(st)
+  if st.autocmds then return end
+  st.autocmds = vim.api.nvim_create_augroup("svn-blame-" .. st.buf, { clear = true })
+  vim.api.nvim_create_autocmd({ "CursorMoved", "CursorMovedI" }, {
+    group = st.autocmds,
+    buffer = st.buf,
+    callback = function()
+      if st.mode ~= "current" then return end
+      if st.timer then pcall(vim.uv.timer_stop, st.timer) end
+      st.timer = vim.defer_fn(function()
+        if st.mode == "current" then render_current(st) end
+      end, st.opts.delay_ms or 150)
+    end,
+  })
+  vim.api.nvim_create_autocmd("BufWritePost", {
+    group = st.autocmds,
+    buffer = st.buf,
+    callback = function()
+      st.lines = nil
+      st.messages = {}
+      if st.mode ~= "off" then fetch(st) end
+    end,
+  })
+  vim.api.nvim_create_autocmd({ "BufDelete", "BufWipeout" }, {
+    group = st.autocmds,
+    buffer = st.buf,
+    callback = function()
+      states[st.buf] = nil
+    end,
+  })
+end
+
+function M.disable(st)
+  st.mode = "off"
+  st.loading = false
+  st.gen = (st.gen or 0) + 1
+  clear_marks(st)
+  remove_keymap(st)
+end
+
+function M.cycle(buf)
+  buf = buf or vim.api.nvim_get_current_buf()
+  require("svn").ensure_setup()
+  local st = states[buf]
+  if not st then
+    st = {
+      buf = buf,
+      mode = "off",
+      ns = vim.api.nvim_create_namespace("svn-blame-" .. buf),
+      opts = config.get().blame,
+      messages = {},
+    }
+    states[buf] = st
+    setup_autocmds(st)
+  end
+  st.opts = config.get().blame
+  if st.mode == "off" then
+    st.mode = "current"
+    ensure_keymap(st)
+    notify "Blame: current line"
+    if st.lines then render_current(st) else fetch(st) end
+  elseif st.mode == "current" then
+    st.mode = "full"
+    notify "Blame: whole file"
+    if st.lines then render_full(st) else fetch(st) end
+  else
+    M.disable(st)
+    notify "Blame: off"
+  end
+end
+
+return M
