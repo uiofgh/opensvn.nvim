@@ -1,0 +1,15 @@
+local M = {}
+
+function M.setup(opts)
+  local config = require "svn.config"
+  config.setup(opts)
+  require("svn.ui.highlights").setup(config.get())
+  return M
+end
+
+function M.ensure_setup()
+  local config = require "svn.config"
+  if not config.options then M.setup() end
+end
+
+return M
