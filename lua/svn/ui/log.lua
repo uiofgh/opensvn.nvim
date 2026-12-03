@@ -1,0 +1,507 @@
+local render = require "svn.ui.render"
+local layout = require "svn.ui.layout"
+local dialog = require "svn.ui.dialog"
+local help = require "svn.ui.help"
+local error_ui = require "svn.ui.error"
+local output_ui = require "svn.ui.output"
+local actions = require "svn.actions"
+local cli = require "svn.cli"
+local diff = require "svn.diff"
+local log_model = require "svn.model.log"
+local config = require "svn.config"
+
+local M = {}
+
+local VIEW = "log"
+
+local action_hl = {
+  A = "SvnAdded",
+  M = "SvnModified",
+  D = "SvnDeleted",
+  R = "SvnReplaced",
+}
+
+local function fmt_date(iso)
+  if not iso then return "" end
+  local d, t = iso:match "^(%d%d%d%d%-%d%d%-%d%d)T(%d%d:%d%d)"
+  if d then return d .. " " .. t end
+  return iso:sub(1, 16)
+end
+
+function M.build_rows(revisions, width)
+  local rows = {}
+  for _, r in ipairs(revisions) do
+    local msg = (r.message or ""):gsub("%s+", " ")
+    local row = ("r%-6d %-10s %s  %s"):format(r.revision, (r.author or "?"):sub(1, 10), fmt_date(r.date), msg)
+    rows[#rows + 1] = render.truncate_middle(row, width)
+  end
+  return rows
+end
+
+function M.detail(rev)
+  local lines, highlights, file_map = {}, {}, {}
+  local function push(text, hl)
+    table.insert(lines, text)
+    if hl then table.insert(highlights, { line = #lines - 1, group = hl }) end
+  end
+  push(("r%d · %s · %s"):format(rev.revision, rev.author or "?", fmt_date(rev.date)), "SvnHeader")
+  push ""
+  for _, l in ipairs(vim.split(rev.message or "", "\n", { plain = true })) do push(l) end
+  push ""
+  push(("Changed files (%d)"):format(#rev.paths), "SvnHeader")
+  for _, p in ipairs(rev.paths) do
+    push(("%s %s"):format(p.action or "?", p.path), action_hl[p.action] or "Comment")
+    file_map[#lines] = p.path
+  end
+  return { lines = lines, highlights = highlights, file_map = file_map }
+end
+
+function M.detail_lines(rev)
+  return M.detail(rev).lines
+end
+
+function M.local_path(relative_url, repo_path)
+  if relative_url == "/" then
+    if repo_path:sub(1, 1) == "/" then return repo_path:sub(2) end
+    return nil
+  end
+  local prefix = relative_url .. "/"
+  if repo_path:sub(1, #prefix) == prefix then return repo_path:sub(#prefix + 1) end
+  return nil
+end
+
+local function update_winbar(ctx)
+  if not vim.api.nvim_win_is_valid(ctx.list_win) then return end
+  local scope
+  if ctx.scope == "file" then
+    scope = "file " .. render.truncate_middle(ctx.file_path or "?", 40)
+  else
+    scope = "WC"
+  end
+  local busy = ctx.session.busy and " · busy…" or ""
+  local loading = ctx.loading and " · loading…" or ""
+  render.winbar(ctx.list_win, ("SVN log · %s · %d revisions%s%s · ? help"):format(scope, #ctx.revisions, loading, busy))
+  if ctx.details_win and vim.api.nvim_win_is_valid(ctx.details_win) then
+    render.winbar(ctx.details_win, "commit details · ? help")
+  end
+  if ctx.diff_win and vim.api.nvim_win_is_valid(ctx.diff_win) then
+    render.winbar(ctx.diff_win, "diff · ? help")
+  end
+end
+
+local function render_list(ctx)
+  if not vim.api.nvim_buf_is_valid(ctx.list_buf) then return end
+  local width = vim.api.nvim_win_get_width(ctx.list_win)
+  local rows = M.build_rows(ctx.revisions, width)
+  if #rows == 0 then rows = { ctx.loading and "Loading revisions…" or "No log entries" } end
+  render.set_buffer(ctx.list_buf, { lines = rows, highlights = {} })
+  update_winbar(ctx)
+  if #rows > 0 then
+    local cur = vim.api.nvim_win_get_cursor(ctx.list_win)
+    if cur[1] > #rows then pcall(vim.api.nvim_win_set_cursor, ctx.list_win, { #rows, 0 }) end
+  end
+end
+
+local function render_diff(ctx, built)
+  if ctx.combined then
+    local detail = ctx.current_rev and M.detail(ctx.current_rev) or { lines = {}, highlights = {}, file_map = {} }
+    local lines, highlights = {}, {}
+    for _, l in ipairs(detail.lines) do table.insert(lines, l) end
+    for _, h in ipairs(detail.highlights) do table.insert(highlights, { line = h.line, group = h.group }) end
+    table.insert(lines, "")
+    table.insert(lines, "Diff · " .. (ctx.selected_path or ""))
+    local offset = #lines
+    for _, l in ipairs(built.lines or {}) do table.insert(lines, l) end
+    for _, hl in ipairs(built.highlights or {}) do
+      table.insert(highlights, { line = hl.line + offset, group = hl.group })
+    end
+    render.set_buffer(ctx.details_buf, { lines = lines, highlights = highlights })
+  else
+    render.set_buffer(ctx.diff_buf, built)
+  end
+end
+
+local function fetch_diff(ctx, rev, repo_path)
+  local key = rev .. "|" .. repo_path
+  ctx.diff_gen = (ctx.diff_gen or 0) + 1
+  local gen = ctx.diff_gen
+  local cached = ctx.diff_cache[key]
+  if cached then
+    render_diff(ctx, cached)
+    return
+  end
+  if not ctx.combined then
+    render.set_buffer(ctx.diff_buf, { lines = { "Loading diff…" } })
+  else
+    render_diff(ctx, { lines = { "Loading diff…" } })
+  end
+  actions.diff_rev(ctx.session, rev, repo_path, function(res)
+    if gen ~= ctx.diff_gen then return end
+    if not ctx.current_rev or ctx.current_rev.revision ~= rev or ctx.selected_path ~= repo_path then return end
+    local built
+    if res.code ~= 0 then
+      built = { lines = { "Diff failed: " .. vim.trim(res.stderr or "") } }
+    elseif res.stdout == "" then
+      built = { lines = { "No diff (property-only change or binary)." } }
+    else
+      built = diff.render(res.stdout, config.get().encoding.fallback)
+    end
+    ctx.diff_cache[key] = built
+    render_diff(ctx, built)
+  end)
+end
+
+local function select_file(ctx, repo_path)
+  if not repo_path or ctx.selected_path == repo_path then return end
+  ctx.selected_path = repo_path
+  if ctx.current_rev then fetch_diff(ctx, ctx.current_rev.revision, repo_path) end
+end
+
+local function select_revision(ctx, idx)
+  if idx < 1 or idx > #ctx.revisions then return end
+  local rev = ctx.revisions[idx]
+  ctx.selected_rev_idx = idx
+  ctx.current_rev = rev
+  ctx.selected_path = nil
+  local detail = M.detail(rev)
+  ctx.detail_file_map = detail.file_map
+  if not ctx.combined then
+    render.set_buffer(ctx.details_buf, { lines = detail.lines, highlights = detail.highlights })
+  end
+  if rev.paths[1] then
+    select_file(ctx, rev.paths[1].path)
+  else
+    ctx.selected_path = nil
+    if ctx.combined then render_diff(ctx, { lines = { "No changed files" } }) end
+    if not ctx.combined and vim.api.nvim_buf_is_valid(ctx.diff_buf) then
+      render.set_buffer(ctx.diff_buf, { lines = { "No changed files" } })
+    end
+  end
+end
+
+local function load_page(ctx, append)
+  if ctx.loading or (append and ctx.done) then return end
+  local page_size = config.get().log.page_size
+  if append then
+    local last = ctx.revisions[#ctx.revisions] and ctx.revisions[#ctx.revisions].revision
+    if not last or last <= 1 then
+      ctx.done = true
+      return
+    end
+  end
+  ctx.loading = true
+  update_winbar(ctx)
+  local args = { "log", "--xml", "-v", "-l", tostring(page_size) }
+  if append then
+    table.insert(args, "-r")
+    table.insert(args, (ctx.revisions[#ctx.revisions].revision - 1) .. ":1")
+  elseif ctx.pinned_rev then
+    table.insert(args, "-r")
+    table.insert(args, ctx.pinned_rev .. ":1")
+  end
+  table.insert(args, "--")
+  table.insert(args, ctx.target_url)
+  local gen = ctx.gen
+  cli.run(args, {
+    cwd = ctx.session.root,
+    on_exit = function(res)
+      if gen ~= ctx.gen then return end
+      ctx.loading = false
+      if res.code ~= 0 then
+        update_winbar(ctx)
+        error_ui.show(res, "Log query failed. Check network/repository access.")
+        return
+      end
+      local ok, revs = pcall(log_model.parse, res.stdout)
+      if not ok then
+        update_winbar(ctx)
+        error_ui.show({ code = -1, stderr = revs, stdout = "" }, "Failed to parse svn log XML.")
+        return
+      end
+      local seen = {}
+      for _, r in ipairs(ctx.revisions) do seen[r.revision] = true end
+      for _, r in ipairs(revs) do
+        if r.revision and not seen[r.revision] then
+          seen[r.revision] = true
+          table.insert(ctx.revisions, r)
+        end
+      end
+      ctx.done = #revs < page_size
+      render_list(ctx)
+      if not ctx.selected_rev_idx and #ctx.revisions > 0 then
+        pcall(vim.api.nvim_win_set_cursor, ctx.list_win, { 1, 0 })
+        select_revision(ctx, 1)
+      end
+    end,
+  })
+end
+
+local function reload(ctx)
+  ctx.gen = (ctx.gen or 0) + 1
+  ctx.revisions = {}
+  ctx.done = false
+  ctx.loading = false
+  ctx.selected_rev_idx = nil
+  ctx.current_rev = nil
+  ctx.selected_path = nil
+  ctx.diff_cache = {}
+  ctx.diff_gen = (ctx.diff_gen or 0) + 1
+  render_list(ctx)
+  load_page(ctx, false)
+end
+
+local function resolve_file_url(ctx, cb)
+  if ctx.file_url then
+    cb(ctx.file_url)
+    return
+  end
+  if not ctx.file_path then
+    cb(nil)
+    return
+  end
+  actions.file_url(ctx.session, ctx.file_path, function(res)
+    if res.code ~= 0 or not res.url or res.url == "" then
+      vim.notify("Not a versioned file: " .. ctx.file_path, vim.log.levels.ERROR, { title = "opensvn" })
+      cb(nil)
+      return
+    end
+    ctx.file_url = res.url
+    cb(res.url)
+  end)
+end
+
+local function set_target(ctx, cb)
+  if ctx.scope == "file" then
+    resolve_file_url(ctx, function(url)
+      if not url then return end
+      ctx.target_url = url
+      if cb then cb() end
+    end)
+  else
+    ctx.target_url = ctx.session.url
+    if cb then cb() end
+  end
+end
+
+local function toggle_scope(ctx)
+  if not ctx.file_path then
+    vim.notify("File scope is unavailable (open the log from a file buffer)", vim.log.levels.WARN, { title = "opensvn" })
+    return
+  end
+  ctx.scope = ctx.scope == "file" and "wc" or "file"
+  vim.notify("Log scope: " .. ctx.scope, vim.log.levels.INFO, { title = "opensvn" })
+  set_target(ctx, function() reload(ctx) end)
+end
+
+local function handle_merge_result(ctx, res, out, label)
+  if res.code ~= 0 then
+    local hint = "Merge failed. Review the output; update the working copy if it is mixed-revision."
+    if (res.stderr or ""):find("E195020", 1, true) then
+      hint = "Working copy is mixed-revision. Run update (u) in the workbench, then retry."
+    elseif (res.stderr or ""):find("E155007", 1, true) then
+      hint = "The working copy root changed. Restart the log view from :Svn."
+    end
+    error_ui.show(res, hint)
+    return
+  end
+  ctx.session:refresh(function()
+    local conflicts = 0
+    for _, e in ipairs(ctx.session.entries) do
+      if e.item == "conflicted" or e.tree_conflicted then conflicts = conflicts + 1 end
+    end
+    pcall(function() require("svn.ui.workbench").refresh_if_open() end)
+    if conflicts > 0 then
+      vim.notify(("%s reverse-merged · %d conflict(s) · resolve in the workbench"):format(label, conflicts), vim.log.levels.WARN, { title = "opensvn" })
+    else
+      vim.notify(("%s reverse-merged into the working copy · review with :Svn"):format(label), vim.log.levels.INFO, { title = "opensvn" })
+      vim.defer_fn(function()
+        out.close()
+      end, 1500)
+    end
+  end)
+end
+
+local function merge_rev(ctx)
+  local rev = ctx.current_rev
+  if not rev then return end
+  local label = "Reverse-merge r" .. rev.revision
+  dialog.confirm(("Reverse-merge r%d into the working copy?"):format(rev.revision), ("%d file(s) · %s"):format(#rev.paths, rev.author or "?"), label, function(ok)
+    if not ok then return end
+    local out = output_ui.open("svn merge -c -" .. rev.revision)
+    actions.merge_rev(ctx.session, rev.revision, {
+      on_output = function(data, stderr) out.append(data, stderr) end,
+    }, function(res)
+      handle_merge_result(ctx, res, out, label)
+    end)
+  end)
+end
+
+local function merge_file(ctx)
+  local rev = ctx.current_rev
+  local path = ctx.selected_path
+  if not rev or not path then
+    vim.notify("Select a changed file first", vim.log.levels.WARN, { title = "opensvn" })
+    return
+  end
+  local local_rel = M.local_path(ctx.session.relative_url, path)
+  if not local_rel then
+    vim.notify("Path is outside this working copy: " .. path, vim.log.levels.WARN, { title = "opensvn" })
+    return
+  end
+  local label = ("Reverse-merge %s from r%d"):format(path, rev.revision)
+  dialog.confirm(("Reverse-merge changes to %s from r%d?"):format(path, rev.revision), "Only this file is affected; the result stays as local modifications.", label, function(ok)
+    if not ok then return end
+    local out = output_ui.open("svn merge -c -" .. rev.revision)
+    actions.merge_file(ctx.session, rev.revision, path, {
+      on_output = function(data, stderr) out.append(data, stderr) end,
+    }, function(res)
+      handle_merge_result(ctx, res, out, label)
+    end)
+  end)
+end
+
+local function setup_keymaps(ctx)
+  local function map(buf, lhs, fn, desc)
+    vim.keymap.set("n", lhs, fn, { buffer = buf, silent = true, nowait = true, desc = desc })
+  end
+  local panes = ctx.combined and { ctx.list_win, ctx.details_win } or { ctx.list_win, ctx.details_win, ctx.diff_win }
+  local function cycle_back() layout.focus_reverse_cycle(panes) end
+  local function close()
+    if ctx.augroup then pcall(vim.api.nvim_del_augroup_by_id, ctx.augroup) end
+    if ctx.unsubscribe then ctx.unsubscribe() end
+    layout.close_view(VIEW)
+  end
+  local function common(buf)
+    map(buf, "?", function() help.open "log" end, "Help")
+    map(buf, "q", close, "Close")
+    map(buf, "R", function() merge_rev(ctx) end, "Reverse-merge revision")
+    map(buf, "gf", function() merge_file(ctx) end, "Reverse-merge file")
+    map(buf, "y", function()
+      if ctx.current_rev then
+        vim.fn.setreg("+", "r" .. ctx.current_rev.revision)
+        vim.notify("Yanked r" .. ctx.current_rev.revision, vim.log.levels.INFO, { title = "opensvn" })
+      end
+    end, "Yank revision")
+  end
+  common(ctx.list_buf)
+  map(ctx.list_buf, "<CR>", function() vim.api.nvim_set_current_win(ctx.details_win) end, "Focus details")
+  map(ctx.list_buf, "t", function() toggle_scope(ctx) end, "Toggle scope")
+  map(ctx.list_buf, "l", function() load_page(ctx, true) end, "Load older revisions")
+  map(ctx.list_buf, "r", function() reload(ctx) end, "Reload")
+  map(ctx.list_buf, "<Tab>", function() layout.focus_cycle(panes) end, "Cycle panes")
+  map(ctx.list_buf, "<S-Tab>", cycle_back, "Cycle panes")
+  common(ctx.details_buf)
+  map(ctx.details_buf, "<Tab>", function() layout.focus_cycle(panes) end, "Cycle panes")
+  map(ctx.details_buf, "<S-Tab>", cycle_back, "Cycle panes")
+  if not ctx.combined then
+    map(ctx.details_buf, "<CR>", function()
+      if ctx.selected_path then vim.api.nvim_set_current_win(ctx.diff_win) end
+    end, "Focus diff")
+    common(ctx.diff_buf)
+    map(ctx.diff_buf, "<Tab>", function() layout.focus_cycle(panes) end, "Cycle panes")
+    map(ctx.diff_buf, "<S-Tab>", cycle_back, "Cycle panes")
+  end
+end
+
+local function setup_autocmds(ctx)
+  ctx.augroup = vim.api.nvim_create_augroup("svn-log-" .. ctx.list_buf, { clear = true })
+  vim.api.nvim_create_autocmd({ "CursorMoved", "CursorMovedI" }, {
+    group = ctx.augroup,
+    buffer = ctx.list_buf,
+    callback = function()
+      local row = vim.api.nvim_win_get_cursor(ctx.list_win)[1]
+      ctx.sel_gen = (ctx.sel_gen or 0) + 1
+      local gen = ctx.sel_gen
+      vim.defer_fn(function()
+        if gen ~= ctx.sel_gen then return end
+        if not layout.valid(VIEW) then return end
+        select_revision(ctx, row)
+      end, 100)
+      if config.get().log.auto_load and ctx.revisions[row] then
+        if row >= #ctx.revisions - 1 then load_page(ctx, true) end
+      end
+    end,
+  })
+  if not ctx.combined then
+    vim.api.nvim_create_autocmd({ "CursorMoved", "CursorMovedI" }, {
+      group = ctx.augroup,
+      buffer = ctx.details_buf,
+      callback = function()
+        local row = vim.api.nvim_win_get_cursor(ctx.details_win)[1]
+        local path = ctx.detail_file_map and ctx.detail_file_map[row]
+        if path then select_file(ctx, path) end
+      end,
+    })
+  end
+  vim.api.nvim_create_autocmd("BufWipeout", {
+    group = ctx.augroup,
+    buffer = ctx.list_buf,
+    callback = function()
+      if ctx.unsubscribe then ctx.unsubscribe() end
+      pcall(vim.api.nvim_del_augroup_by_id, ctx.augroup)
+    end,
+  })
+end
+
+local function create_view(ctx)
+  ctx.list_buf = render.scratch "log-list"
+  ctx.list_win = vim.api.nvim_get_current_win()
+  vim.api.nvim_win_set_buf(ctx.list_win, ctx.list_buf)
+  render.set_win_opts(ctx.list_win)
+  local mode = layout.log_split_mode()
+  ctx.combined = mode == "narrow"
+  if ctx.combined then
+    vim.cmd "split"
+    ctx.details_win = vim.api.nvim_get_current_win()
+    ctx.details_buf = render.scratch "log-combined"
+    vim.api.nvim_win_set_buf(ctx.details_win, ctx.details_buf)
+    render.set_win_opts(ctx.details_win)
+    vim.api.nvim_set_option_value("wrap", true, { win = ctx.details_win })
+    vim.api.nvim_win_set_height(ctx.list_win, math.max(8, math.floor(vim.o.lines / 2)))
+  else
+    vim.cmd "vsplit"
+    ctx.details_win = vim.api.nvim_get_current_win()
+    ctx.details_buf = render.scratch "log-details"
+    vim.api.nvim_win_set_buf(ctx.details_win, ctx.details_buf)
+    render.set_win_opts(ctx.details_win)
+    vim.cmd "split"
+    ctx.diff_win = vim.api.nvim_get_current_win()
+    ctx.diff_buf = render.scratch("log-diff", { readonly = true, filetype = "diff" })
+    vim.api.nvim_win_set_buf(ctx.diff_win, ctx.diff_buf)
+    render.set_win_opts(ctx.diff_win)
+    vim.api.nvim_win_set_width(ctx.list_win, config.get().ui.sidebar_width)
+    vim.api.nvim_win_set_height(ctx.details_win, math.max(8, math.floor(vim.o.lines * 0.4)))
+  end
+  vim.api.nvim_set_current_win(ctx.list_win)
+  setup_keymaps(ctx)
+  setup_autocmds(ctx)
+  ctx.unsubscribe = ctx.session:subscribe(function(event)
+    if not layout.valid(VIEW) then return end
+    if event == "busy" then update_winbar(ctx) end
+  end)
+  update_winbar(ctx)
+end
+
+function M.open(session, opts)
+  require("svn").ensure_setup()
+  opts = opts or {}
+  if layout.valid(VIEW) then layout.close_view(VIEW) end
+  local ctx = {
+    session = session,
+    scope = opts.scope or (opts.file_path and "file") or "wc",
+    file_path = opts.file_path,
+    pinned_rev = opts.revision,
+    revisions = {},
+    diff_cache = {},
+    gen = 0,
+    diff_gen = 0,
+    sel_gen = 0,
+  }
+  layout.open_tab(VIEW, function(v)
+    create_view(ctx)
+    v.ctx = ctx
+  end)
+  set_target(ctx, function() load_page(ctx, false) end)
+end
+
+return M
