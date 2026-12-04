@@ -34,6 +34,7 @@ local help = {
     "opensvn blame",
     "",
     ":SvnBlame  cycle off → current line → whole file",
+    "           (applies to all file buffers in an SVN working copy)",
     "gB         open commit of the annotated line (configurable)",
   },
   conflict = {

@@ -188,9 +188,11 @@ persistent error buffer with a recovery hint.
 ==============================================================================
 8. BLAME                                                      *opensvn-blame*
 
-`:SvnBlame` cycles off -> current line -> whole file. Annotations show
-`author · date · revision · log excerpt`; uncommitted lines show
-`Uncommitted · local change`.
+`:SvnBlame` cycles off -> current line -> whole file. The mode is global:
+once enabled, entering any file buffer inside an SVN working copy applies the
+active mode automatically. Buffers outside a working copy are skipped
+silently. Annotations show `author · date · revision · log excerpt`;
+uncommitted lines show `Uncommitted · local change`.
 
 `gB` (configurable) opens the blamed revision in the log view. Buffer writes
 invalidate the cache and refetch when blame is active.

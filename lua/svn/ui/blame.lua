@@ -5,7 +5,10 @@ local config = require "svn.config"
 
 local M = {}
 
+M.global_mode = "off"
+
 local states = {}
+local entry_augroup = nil
 
 local function notify(msg, level)
   vim.notify(msg, level or vim.log.levels.INFO, { title = "opensvn" })
@@ -58,6 +61,28 @@ function M.format(line, opts, message)
   return text
 end
 
+local function in_svn_wc(path)
+  local dir = vim.fs.dirname(path)
+  while dir and dir ~= "" do
+    local stat = vim.uv.fs_stat(dir .. "/.svn")
+    if stat and stat.type == "directory" then return true end
+    local parent = vim.fs.dirname(dir)
+    if parent == dir then break end
+    dir = parent
+  end
+  return false
+end
+
+function M.eligible(buf)
+  if not buf or not vim.api.nvim_buf_is_valid(buf) then return false end
+  local name = vim.api.nvim_buf_get_name(buf)
+  if name == "" then return false end
+  if vim.bo[buf].buftype ~= "" then return false end
+  local stat = vim.uv.fs_stat(name)
+  if not stat or stat.type ~= "file" then return false end
+  return in_svn_wc(name)
+end
+
 local function available_width(st)
   local width = st.opts.max_width or 60
   local win = vim.fn.bufwinid(st.buf)
@@ -68,6 +93,7 @@ local function available_width(st)
 end
 
 local function clear_marks(st)
+  st.rendered_mode = nil
   if vim.api.nvim_buf_is_valid(st.buf) then
     vim.api.nvim_buf_clear_namespace(st.buf, st.ns, 0, -1)
   end
@@ -102,6 +128,7 @@ local function render_current(st)
   elseif st.loading then
     set_mark(st, row, "blame loading…", "Comment")
   end
+  st.rendered_mode = "current"
 end
 
 local function render_full(st)
@@ -120,10 +147,11 @@ local function render_full(st)
     local text = M.format(line, vim.tbl_extend("force", {}, st.opts, { max_width = width }), msg)
     set_mark(st, i, text, line.is_local and "SvnBlameLocal" or "SvnBlame")
   end
+  st.rendered_mode = "full"
 end
 
 local function fetch_messages(st)
-  local revs, seen, list = {}, {}, {}
+  local seen, list = {}, {}
   for _, line in pairs(st.lines or {}) do
     if line.revision and not seen[line.revision] then
       seen[line.revision] = true
@@ -161,6 +189,7 @@ local function fetch_messages(st)
 end
 
 local function fetch(st)
+  if st.loading then return end
   local file = vim.api.nvim_buf_get_name(st.buf)
   if file == "" then
     notify("Blame needs a file on disk", vim.log.levels.ERROR)
@@ -178,16 +207,27 @@ local function fetch(st)
       if gen ~= st.gen then return end
       st.loading = false
       if res.code ~= 0 then
-        notify("Blame failed: " .. vim.trim(res.stderr or ""), vim.log.levels.ERROR)
-        M.disable(st)
+        st.failed = true
+        if st.manual then
+          notify("Blame failed: " .. vim.trim(res.stderr or ""), vim.log.levels.ERROR)
+          st.manual = false
+        end
+        st.mode = "off"
+        clear_marks(st)
+        remove_keymap(st)
         return
       end
       local ok, lines = pcall(blame_model.parse, res.stdout)
       if not ok then
-        notify("Failed to parse svn blame output", vim.log.levels.ERROR)
-        M.disable(st)
+        st.failed = true
+        if st.manual then
+          notify("Failed to parse svn blame output", vim.log.levels.ERROR)
+          st.manual = false
+        end
         return
       end
+      st.failed = false
+      st.manual = false
       st.lines = lines
       st.messages = {}
       if st.mode == "current" then
@@ -202,17 +242,17 @@ end
 
 local function open_commit(st)
   if st.mode == "off" then
-    notify("Enable blame first (:SvnBlame)")
+    notify "Enable blame first (:SvnBlame)"
     return
   end
   local row = cursor_row(st)
   local line = row and st.lines and st.lines[row]
   if not line then
-    notify("No blame information for this line")
+    notify "No blame information for this line"
     return
   end
   if line.is_local then
-    notify("Uncommitted line has no revision")
+    notify "Uncommitted line has no revision"
     return
   end
   local file = vim.api.nvim_buf_get_name(st.buf)
@@ -264,7 +304,13 @@ local function setup_autocmds(st)
     callback = function()
       st.lines = nil
       st.messages = {}
-      if st.mode ~= "off" then fetch(st) end
+      st.rendered_mode = nil
+      st.failed = false
+      if M.global_mode ~= "off" then
+        st.mode = M.global_mode
+        ensure_keymap(st)
+        fetch(st)
+      end
     end,
   })
   vim.api.nvim_create_autocmd({ "BufDelete", "BufWipeout" }, {
@@ -284,13 +330,8 @@ function M.disable(st)
   remove_keymap(st)
 end
 
-function M.state(buf)
-  return states[buf]
-end
-
-function M.cycle(buf)
-  buf = buf or vim.api.nvim_get_current_buf()
-  require("svn").ensure_setup()
+local function apply_buffer(buf, mode, manual)
+  if not M.eligible(buf) then return end
   local st = states[buf]
   if not st then
     st = {
@@ -303,18 +344,78 @@ function M.cycle(buf)
     states[buf] = st
     setup_autocmds(st)
   end
+  if manual then st.failed = false end
+  if st.failed then return end
   st.opts = config.get().blame
-  if st.mode == "off" then
-    st.mode = "current"
-    ensure_keymap(st)
-    notify "Blame: current line"
-    if st.lines then render_current(st) else fetch(st) end
-  elseif st.mode == "current" then
-    st.mode = "full"
-    notify "Blame: whole file"
-    if st.lines then render_full(st) else fetch(st) end
+  st.mode = mode
+  st.manual = manual or false
+  ensure_keymap(st)
+  if st.lines then
+    if mode == "full" then
+      if st.rendered_mode ~= "full" then render_full(st) end
+    else
+      if st.rendered_mode == "full" then clear_marks(st) end
+      render_current(st)
+    end
   else
-    M.disable(st)
+    fetch(st)
+  end
+end
+
+local function apply_open_windows(mode, current_buf, manual)
+  local seen = {}
+  for _, win in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
+    if vim.api.nvim_win_is_valid(win) then
+      local buf = vim.api.nvim_win_get_buf(win)
+      if not seen[buf] then
+        seen[buf] = true
+        apply_buffer(buf, mode, manual and buf == current_buf)
+      end
+    end
+  end
+  if current_buf and not seen[current_buf] then
+    apply_buffer(current_buf, mode, manual)
+  end
+end
+
+local function ensure_entry_autocmd()
+  if entry_augroup then return end
+  entry_augroup = vim.api.nvim_create_augroup("svn-blame-global", { clear = true })
+  vim.api.nvim_create_autocmd({ "BufEnter", "BufWinEnter", "WinEnter" }, {
+    group = entry_augroup,
+    callback = function()
+      if M.global_mode == "off" then return end
+      apply_buffer(vim.api.nvim_get_current_buf(), M.global_mode, false)
+    end,
+  })
+end
+
+function M.state(buf)
+  return states[buf]
+end
+
+function M.cycle(buf)
+  buf = buf or vim.api.nvim_get_current_buf()
+  require("svn").ensure_setup()
+  if M.global_mode == "off" then
+    if not M.eligible(buf) then
+      notify("Blame needs a file inside an SVN working copy", vim.log.levels.WARN)
+      return
+    end
+    M.global_mode = "current"
+    ensure_entry_autocmd()
+    notify "Blame: current line (all file buffers)"
+    apply_open_windows("current", buf, true)
+  elseif M.global_mode == "current" then
+    M.global_mode = "full"
+    notify "Blame: whole file (all file buffers)"
+    apply_open_windows("full", buf, false)
+  else
+    M.global_mode = "off"
+    for _, st in pairs(states) do
+      st.failed = false
+      M.disable(st)
+    end
     notify "Blame: off"
   end
 end

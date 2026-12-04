@@ -1,5 +1,28 @@
 local blame = require "svn.ui.blame"
 
+describe("blame.eligible", function()
+  it("requires a normal file inside an svn working copy", function()
+    local dir = vim.fn.tempname()
+    vim.fn.mkdir(dir .. "/.svn", "p")
+    local file = dir .. "/a.txt"
+    vim.fn.writefile({ "x" }, file)
+    local buf = vim.fn.bufadd(file)
+    vim.fn.bufload(buf)
+    assert.is_true(blame.eligible(buf))
+
+    local outdir = vim.fn.tempname()
+    vim.fn.mkdir(outdir, "p")
+    local outfile = outdir .. "/b.txt"
+    vim.fn.writefile({ "x" }, outfile)
+    local obuf = vim.fn.bufadd(outfile)
+    vim.fn.bufload(obuf)
+    assert.is_false(blame.eligible(obuf))
+
+    local scratch = vim.api.nvim_create_buf(false, true)
+    assert.is_false(blame.eligible(scratch))
+  end)
+end)
+
 describe("blame.format", function()
   it("formats author, date, rev and excerpt", function()
     local text = blame.format({

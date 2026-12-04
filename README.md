@@ -138,7 +138,7 @@ Reverse merges leave local modifications for review; they are not committed auto
 
 ## Blame
 
-- `:SvnBlame` cycles off → current line → whole file.
+- `:SvnBlame` cycles off → current line → whole file **globally**: once enabled, entering any file buffer inside an SVN working copy applies the active mode automatically. Buffers outside a working copy are skipped silently.
 - Annotations show `author · date · revision · log excerpt`.
 - Uncommitted lines show `Uncommitted · local change`.
 - `gB` (configurable via `blame.keymap`, set to `nil`/`""` to disable) opens the revision in the log view.
