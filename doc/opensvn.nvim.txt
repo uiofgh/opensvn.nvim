@@ -366,7 +366,9 @@ in local time.
 
 Integration: SVN line signs are built in; Git repositories are left to
 gitsigns.nvim. SVN operations that write `.svn/wc.db` are covered by the
-user's FileWatcher suppression rules.
+user's FileWatcher suppression rules. opensvn views never survive sessions:
+after `SessionLoadPost` restored `opensvn://...` windows/tabs are closed, so
+`:mksession`-based session managers save a clean layout next time.
 
 If you use lualine's winbar, add the opensvn view filetypes to
 `disabled_filetypes.winbar` so the plugin's winbar (search/loading state) stays

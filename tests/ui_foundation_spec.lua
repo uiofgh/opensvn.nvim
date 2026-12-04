@@ -1,4 +1,5 @@
 local render = require "svn.ui.render"
+local layout = require "svn.ui.layout"
 
 describe("ui.render", function()
   it("escapes percent signs in winbar strings", function()
@@ -30,5 +31,29 @@ describe("ui.render", function()
 
   it("splits CRLF output without trailing empty line", function()
     assert.are.same({ "a", "b" }, render.split_lines "a\r\nb\r\n")
+  end)
+end)
+
+describe("layout session cleanup", function()
+  it("closes restored opensvn view tabs", function()
+    layout.install_session_cleanup()
+    local normal = vim.api.nvim_create_buf(true, false)
+    vim.api.nvim_set_current_buf(normal)
+    vim.cmd "tabnew"
+    local list = vim.api.nvim_create_buf(false, true)
+    vim.api.nvim_buf_set_name(list, "opensvn://session-test-list")
+    vim.api.nvim_win_set_buf(0, list)
+    vim.cmd "split"
+    local diff = vim.api.nvim_create_buf(false, true)
+    vim.api.nvim_buf_set_name(diff, "opensvn://session-test-diff")
+    vim.api.nvim_win_set_buf(0, diff)
+
+    vim.api.nvim_exec_autocmds("SessionLoadPost", {})
+
+    assert.are.equal(1, #vim.api.nvim_list_tabpages())
+    for _, b in ipairs(vim.api.nvim_list_bufs()) do
+      assert.is_nil(vim.api.nvim_buf_get_name(b):match "^opensvn://")
+    end
+    vim.api.nvim_buf_delete(normal, { force = true })
   end)
 end)

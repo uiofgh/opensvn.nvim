@@ -6,6 +6,7 @@ function M.setup(opts)
   require("svn.ui.highlights").setup(config.get().highlights)
   require("svn.messages").configure { limit = config.get().commit.message_history_size }
   require("svn.ui.blame").install()
+  require("svn.ui.layout").install_session_cleanup()
   require("svn.signs").install()
   return M
 end

@@ -247,6 +247,7 @@ Text conflicts open a merge tab:
 
 - SVN line signs are built in. Git repositories are left to gitsigns.nvim; the two providers attach to different working-copy types.
 - opensvn.nvim never maps keys in your file buffers; only its own TUI views are mapped. Wire `<Plug>`s or the public API in your configuration.
+- opensvn view tabs are not meant to survive sessions: on `SessionLoadPost` any restored `opensvn://…` windows/tabs are closed automatically, so session managers that use `:mksession` (e.g. sessions.nvim) end up with a clean layout on the next save.
 - If you use **lualine's winbar**, add the opensvn view filetypes to `disabled_filetypes.winbar` so the plugin's own winbar (search state, loading, key hints) stays visible:
   `svnworkbench`, `svnlog`, `svnlogdetail`, `svndiff`, `svncommit`, `svncommitmanifest`, `svnupdate`, `svnerror`, `svnhelp`.
   Log search state is also shown in the list header, so search remains usable even if your winbar overrides the plugin's.
