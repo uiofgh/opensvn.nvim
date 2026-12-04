@@ -377,3 +377,46 @@ describe("svn.signs lifecycle", function()
     vim.api.nvim_buf_delete(buf, { force = true })
   end)
 end)
+
+describe("svn.signs navigation", function()
+  if not helpers.has_svn() then
+    pending "svn/svnadmin not available"
+    return
+  end
+
+  it("jumps to the next/previous hunk with wrap-around", function()
+    local env = base_repo_file { "1", "2", "3", "4", "5", "6", "7", "8", "9", "10" }
+    local buf = attach_file(env.wc .. "/f.txt")
+    vim.api.nvim_set_current_buf(buf)
+    vim.api.nvim_buf_set_lines(buf, 1, 2, false, { "two" })
+    vim.api.nvim_buf_set_lines(buf, 7, 8, false, { "eight" })
+    assert.is_true(helpers.wait_for(function()
+      local st = signs.state(buf)
+      return st and #st.hunks == 2
+    end))
+    local lines = signs.state(buf).mark_lines
+    assert.are.equal(2, #lines)
+    vim.api.nvim_win_set_cursor(0, { 1, 0 })
+    signs.nav_hunk(buf, 1, 1)
+    assert.are.equal(lines[1], vim.api.nvim_win_get_cursor(0)[1])
+    signs.nav_hunk(buf, 1, 1)
+    assert.are.equal(lines[2], vim.api.nvim_win_get_cursor(0)[1])
+    signs.nav_hunk(buf, 1, 1) -- wraps
+    assert.are.equal(lines[1], vim.api.nvim_win_get_cursor(0)[1])
+    signs.nav_hunk(buf, -1, 1) -- wraps backwards
+    assert.are.equal(lines[2], vim.api.nvim_win_get_cursor(0)[1])
+    vim.api.nvim_buf_delete(buf, { force = true })
+  end)
+
+  it("installs buffer-local navigation keymaps", function()
+    local env = base_repo_file { "a", "b", "c" }
+    local buf = attach_file(env.wc .. "/f.txt")
+    vim.api.nvim_set_current_buf(buf)
+    assert.is_truthy(vim.fn.maparg("]c", "n") ~= "")
+    local other = vim.api.nvim_create_buf(false, true)
+    vim.api.nvim_set_current_buf(other)
+    assert.are.equal("", vim.fn.maparg("]c", "n"))
+    vim.api.nvim_buf_delete(other, { force = true })
+    vim.api.nvim_buf_delete(buf, { force = true })
+  end)
+end)

@@ -126,6 +126,8 @@ local KIND_SUFFIX = {
   changedelete = "ChangeDelete",
 }
 
+local install_keymaps
+
 local function resolve_buf(buf)
   if not buf or buf == 0 then return vim.api.nvim_get_current_buf() end
   return buf
@@ -279,6 +281,7 @@ function M.attach(buf)
     on_reload = function() load_base(st) end,
     on_detach = function() M.detach(buf) end,
   })
+  if config.get().keymaps.signs then install_keymaps(st) end
   load_base(st)
 end
 
@@ -405,6 +408,49 @@ function M.install()
   for _, buf in ipairs(vim.api.nvim_list_bufs()) do
     if vim.api.nvim_buf_is_loaded(buf) then M.attach(buf) end
   end
+end
+
+function M.nav_hunk(buf, dir, count)
+  buf = resolve_buf(buf)
+  local st = states[buf]
+  if not st or #st.mark_lines == 0 then
+    notify("No hunks", vim.log.levels.INFO)
+    return
+  end
+  local win = vim.fn.bufwinid(buf)
+  if win == -1 then return end
+  local cursor = vim.api.nvim_win_get_cursor(win)[1]
+  local steps = math.max(1, count or 1)
+  for _ = 1, steps do
+    local target
+    if dir > 0 then
+      for _, l in ipairs(st.mark_lines) do
+        if l > cursor then
+          target = l
+          break
+        end
+      end
+      target = target or st.mark_lines[1]
+    else
+      for i = #st.mark_lines, 1, -1 do
+        if st.mark_lines[i] < cursor then
+          target = st.mark_lines[i]
+          break
+        end
+      end
+      target = target or st.mark_lines[#st.mark_lines]
+    end
+    cursor = target
+  end
+  pcall(vim.api.nvim_win_set_cursor, win, { cursor, 0 })
+  vim.api.nvim_win_call(win, function() vim.cmd "normal! zz" end)
+end
+
+function install_keymaps(st)
+  local buf = st.buf
+  local function opts(desc) return { buffer = buf, silent = true, desc = desc } end
+  vim.keymap.set("n", "]c", function() M.nav_hunk(buf, 1, vim.v.count1) end, opts "opensvn: next SVN hunk")
+  vim.keymap.set("n", "[c", function() M.nav_hunk(buf, -1, vim.v.count1) end, opts "opensvn: previous SVN hunk")
 end
 
 return M
