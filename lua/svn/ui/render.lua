@@ -51,9 +51,12 @@ end
 
 function M.set_buffer(buf, built)
   if not vim.api.nvim_buf_is_valid(buf) then return end
+  local was_readonly = vim.bo[buf].readonly
+  if was_readonly then vim.bo[buf].readonly = false end
   vim.bo[buf].modifiable = true
   vim.api.nvim_buf_set_lines(buf, 0, -1, false, built.lines or {})
   vim.bo[buf].modifiable = false
+  vim.bo[buf].readonly = was_readonly
   local ns = vim.api.nvim_create_namespace("svn-ui-" .. buf)
   vim.api.nvim_buf_clear_namespace(buf, ns, 0, -1)
   for _, hl in ipairs(built.highlights or {}) do
