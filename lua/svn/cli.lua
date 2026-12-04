@@ -2,6 +2,17 @@ local config = require "svn.config"
 
 local M = {}
 
+---Deliver a stream chunk safely: vim.system callbacks run in a fast event
+---context where most API calls are forbidden, so schedule them instead.
+local function stream(fn, data)
+  if not fn then return end
+  if vim.in_fast_event() then
+    vim.schedule(function() fn(data) end)
+  else
+    fn(data)
+  end
+end
+
 ---@param args string[]
 ---@param opts table
 ---@return table handle
@@ -18,13 +29,13 @@ function M.run(args, opts)
     stdout = function(_, data)
       if data then
         table.insert(stdout, data)
-        if opts.stream_stdout then opts.stream_stdout(data) end
+        stream(opts.stream_stdout, data)
       end
     end,
     stderr = function(_, data)
       if data then
         table.insert(stderr, data)
-        if opts.stream_stderr then opts.stream_stderr(data) end
+        stream(opts.stream_stderr, data)
       end
     end,
   }, function(result)

@@ -27,4 +27,19 @@ describe("cli", function()
     vim.wait(3000, function() return done end)
     assert.is_true(#chunks > 0)
   end)
+
+  it("delivers stream callbacks outside the fast event context", function()
+    local safe, done = false, false
+    cli.run({ "help", "log" }, {
+      cwd = vim.fn.getcwd(),
+      stream_stdout = function()
+        -- Buffer APIs are forbidden in fast events; this errors before the fix.
+        vim.api.nvim_buf_is_valid(0)
+        safe = true
+      end,
+      on_exit = function() done = true end,
+    })
+    vim.wait(3000, function() return done end)
+    assert.is_true(safe)
+  end)
 end)
