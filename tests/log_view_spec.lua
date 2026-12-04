@@ -152,6 +152,19 @@ describe("log_view", function()
     assert.is_truthy(rows[1]:find("2026-12-01", 1, true))
   end)
 
+  it("does not duplicate wide-character content when truncating rows", function()
+    local rows = logview.build_rows({
+      {
+        revision = 901582,
+        author = "yanzhigang@CORP.NETEASE.COM",
+        date = "2026-12-04T02:35:12.715542Z",
+        message = "#124367\n【常规服】修复锁屏时候crm退出问题以及客户端请求所带的总帧数与实际动作的总帧数不一致的问题",
+      },
+    }, 120, 901600)
+    assert.is_true(vim.fn.strdisplaywidth(rows[1]) <= 120)
+    assert.are.equal(1, select(2, rows[1]:gsub("#124367", "")))
+  end)
+
   it("color-marks the base revision and newer remote rows", function()
     local rows, marks, line_to_rev, rev_to_line = logview.build_rows({
       { revision = 3, author = "a", date = "2026-12-01T00:00:00Z", message = "r3" },

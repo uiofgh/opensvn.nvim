@@ -12,12 +12,26 @@ function M.truncate_middle(s, width)
   local ell = "…"
   local keep = width - vim.fn.strdisplaywidth(ell)
   if keep <= 0 then return ell end
-  local left = math.floor(keep / 2)
-  local right = keep - left
+  local left_w = math.floor(keep / 2)
+  local right_w = keep - left_w
   local chars = vim.fn.strchars(s)
-  local first = vim.fn.strcharpart(s, 0, left)
-  local last = vim.fn.strcharpart(s, chars - right, right)
-  return first .. ell .. last
+  local first, first_w = {}, 0
+  for i = 0, chars - 1 do
+    local ch = vim.fn.strcharpart(s, i, 1)
+    local w = vim.fn.strdisplaywidth(ch)
+    if first_w + w > left_w then break end
+    first[#first + 1] = ch
+    first_w = first_w + w
+  end
+  local last, last_w = {}, 0
+  for i = chars - 1, 0, -1 do
+    local ch = vim.fn.strcharpart(s, i, 1)
+    local w = vim.fn.strdisplaywidth(ch)
+    if last_w + w > right_w then break end
+    table.insert(last, 1, ch)
+    last_w = last_w + w
+  end
+  return table.concat(first) .. ell .. table.concat(last)
 end
 
 function M.build_lines(specs)
