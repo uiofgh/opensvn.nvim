@@ -325,3 +325,55 @@ describe("svn.signs engine", function()
     assert.is_true(helpers.wait_for(function() return #ns_marks(buf) == 1 end))
   end)
 end)
+
+describe("svn.signs lifecycle", function()
+  if not helpers.has_svn() then
+    pending "svn/svnadmin not available"
+    return
+  end
+
+  it("refresh() reports why a file cannot show signs", function()
+    local env = helpers.create_repo()
+    vim.fn.writefile({ "x" }, env.wc .. "/u.txt")
+    local buf = vim.fn.bufadd(env.wc .. "/u.txt")
+    vim.fn.bufload(buf)
+    local reason
+    signs.refresh(buf, function(r) reason = r end)
+    assert.is_true(helpers.wait_for(function() return reason ~= nil end))
+    assert.are.equal("unavailable", reason)
+    vim.api.nvim_buf_delete(buf, { force = true })
+  end)
+
+  it("invalidate() refetches BASE for matching buffers", function()
+    local env = base_repo_file { "a", "b", "c" }
+    local buf = attach_file(env.wc .. "/f.txt")
+    vim.api.nvim_set_current_buf(buf)
+    local before = signs.state(buf).generation
+    signs.invalidate { path = env.wc .. "/f.txt" }
+    assert.is_true(helpers.wait_for(function()
+      local st = signs.state(buf)
+      return st and st.generation > before and st.base_state == "ready"
+    end))
+    vim.api.nvim_buf_delete(buf, { force = true })
+  end)
+
+  it("install() attaches eligible buffers and reacts to writes", function()
+    local env = base_repo_file { "a", "b", "c" }
+    local buf = vim.fn.bufadd(env.wc .. "/f.txt")
+    vim.fn.bufload(buf)
+    vim.api.nvim_set_current_buf(buf)
+    signs.install()
+    signs.attach(buf)
+    assert.is_true(helpers.wait_for(function()
+      local st = signs.state(buf)
+      return st and st.base_state == "ready"
+    end))
+    vim.api.nvim_buf_set_lines(buf, 0, 1, false, { "A" })
+    vim.cmd "silent write"
+    assert.is_true(helpers.wait_for(function()
+      local st = signs.state(buf)
+      return st and st.marks[1] == "change"
+    end))
+    vim.api.nvim_buf_delete(buf, { force = true })
+  end)
+end)

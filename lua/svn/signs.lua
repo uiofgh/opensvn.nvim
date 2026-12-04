@@ -330,4 +330,81 @@ function M.set_layer(buf, layer, value)
   return st[layer]
 end
 
+function M.refresh(buf, cb)
+  buf = resolve_buf(buf)
+  if not config.get().signs.enable then
+    notify("SVN signs are disabled", vim.log.levels.INFO)
+    if cb then cb "disabled" end
+    return
+  end
+  if not buffer_util.eligible(buf) then
+    notify("SVN signs need a file inside a working copy", vim.log.levels.WARN)
+    if cb then cb "not_in_working_copy" end
+    return
+  end
+  local st = states[buf]
+  if not st or not st.attach_handle then
+    M.attach(buf)
+    st = states[buf]
+  end
+  if not st then return end
+  load_base(st, cb)
+end
+
+local function canonical(path)
+  if not path or path == "" then return path end
+  return vim.uv.fs_realpath(path) or vim.fn.fnamemodify(path, ":p"):gsub("/+$", "")
+end
+
+function M.invalidate(opts)
+  opts = opts or {}
+  local target_path = opts.path and canonical(opts.path)
+  local root_prefix
+  if opts.root then root_prefix = canonical(opts.root):gsub("/+$", "") .. "/" end
+  for buf, st in pairs(states) do
+    if st.attach_handle then
+      local name = canonical(vim.api.nvim_buf_get_name(buf))
+      local hit = (target_path and name == target_path) or (root_prefix and name:sub(1, #root_prefix) == root_prefix)
+      if hit then
+        st.stale = true
+        if vim.fn.bufwinid(buf) ~= -1 then load_base(st) end
+      end
+    end
+  end
+end
+
+function M.install()
+  if installed or not config.get().signs.enable then return end
+  installed = true
+  local group = vim.api.nvim_create_augroup("svn-signs", { clear = true })
+  vim.api.nvim_create_autocmd({ "BufReadPost", "BufEnter", "BufWinEnter" }, {
+    group = group,
+    callback = function(args) M.attach(args.buf) end,
+  })
+  vim.api.nvim_create_autocmd("BufWritePost", {
+    group = group,
+    callback = function(args)
+      local st = states[args.buf]
+      if st and st.base_state == "ready" then recompute(st) end
+    end,
+  })
+  vim.api.nvim_create_autocmd("FocusGained", {
+    group = group,
+    callback = function()
+      for buf, st in pairs(states) do
+        if st.attach_handle and vim.fn.bufwinid(buf) ~= -1 then
+          debounce(st, "base_timer", FOCUS_REFRESH_MS, function() load_base(st) end)
+        end
+      end
+    end,
+  })
+  vim.api.nvim_create_autocmd({ "BufDelete", "BufWipeout" }, {
+    group = group,
+    callback = function(args) M.detach(args.buf) end,
+  })
+  for _, buf in ipairs(vim.api.nvim_list_bufs()) do
+    if vim.api.nvim_buf_is_loaded(buf) then M.attach(buf) end
+  end
+end
+
 return M
