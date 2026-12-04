@@ -32,6 +32,23 @@ describe("session", function()
     assert.is_number(s.revision)
   end)
 
+  it("uses the working copy root URL from a deeply nested file", function()
+    local env = helpers.create_repo()
+    vim.fn.mkdir(env.wc .. "/sub/deep", "p")
+    local file = env.wc .. "/sub/deep/a.txt"
+    vim.fn.writefile({ "base" }, file)
+    helpers.sh({ "svn", "add", "sub" }, { cwd = env.wc })
+    helpers.sh({ "svn", "commit", "-q", "-m", "base" }, { cwd = env.wc })
+    local done, s = false, nil
+    session.open(file, function(_, sess)
+      s = sess
+      done = true
+    end)
+    assert.is_true(helpers.wait_for(function() return done end))
+    assert.are.equal(env.url, s.url)
+    assert.are.equal("/", s.relative_url)
+  end)
+
   it("runs mutations serially and reports busy", function()
     local env = helpers.create_repo()
     vim.fn.writefile({ "base" }, env.wc .. "/a.txt")

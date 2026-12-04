@@ -171,14 +171,35 @@ function M.open(path, cb)
           cb({ code = -1, stderr = info, stdout = "" }, nil)
           return
         end
-        local s = sessions[info.wcroot]
-        if not s then
-          s = Session.new(info)
-          sessions[info.wcroot] = s
-        else
-          s.url, s.repo_root, s.relative_url, s.revision = info.url, info.repo_root, info.relative_url, info.revision
+        local function finish(inf)
+          local s = sessions[inf.wcroot]
+          if not s then
+            s = Session.new(inf)
+            sessions[inf.wcroot] = s
+          else
+            s.url, s.repo_root, s.relative_url, s.revision = inf.url, inf.repo_root, inf.relative_url, inf.revision
+          end
+          cb(nil, s)
         end
-        cb(nil, s)
+        if vim.uv.fs_realpath(dir) == vim.uv.fs_realpath(info.wcroot) or dir == info.wcroot then
+          finish(info)
+          return
+        end
+        -- Describe the working copy root, not the directory we entered from:
+        -- URL-based operations (log, merge) must cover the whole checkout.
+        cli.run({ "info", "--xml", "--", info.wcroot }, {
+          cwd = dir,
+          on_exit = function(root_res)
+            if root_res.code == 0 then
+              local rok, root_info = pcall(info_model.parse, root_res.stdout)
+              if rok then
+                finish(root_info)
+                return
+              end
+            end
+            finish(info)
+          end,
+        })
       end,
     })
   end
