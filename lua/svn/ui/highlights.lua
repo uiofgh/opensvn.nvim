@@ -21,17 +21,44 @@ local links = {
   SvnWinBarActive = "WinBar",
   SvnWinBarInactive = "WinBarNC",
   SvnConflictMarker = "DiagnosticError",
+  SvnSignAdd = "Added",
+  SvnSignChange = "Changed",
+  SvnSignDelete = "Removed",
+  SvnSignTopDelete = "Removed",
+  SvnSignChangeDelete = "Removed",
+  SvnSignAddNr = "Added",
+  SvnSignChangeNr = "Changed",
+  SvnSignDeleteNr = "Removed",
+  SvnSignTopDeleteNr = "Removed",
+  SvnSignChangeDeleteNr = "Removed",
+  SvnSignAddLn = "DiffAdd",
+  SvnSignChangeLn = "DiffChange",
+  SvnSignDeleteLn = "DiffDelete",
+  SvnSignTopDeleteLn = "DiffDelete",
+  SvnSignChangeDeleteLn = "DiffDelete",
 }
 
-function M.setup(user_highlights)
+local function apply(user_highlights)
   for name, target in pairs(links) do
     local override = user_highlights and user_highlights[name]
     if override then
       vim.api.nvim_set_hl(0, name, override)
     else
-      vim.api.nvim_set_hl(0, name, { link = target, default = true })
+      vim.api.nvim_set_hl(0, name, { link = target })
     end
   end
+end
+
+local augroup = nil
+
+function M.setup(user_highlights)
+  apply(user_highlights)
+  if augroup then return end
+  augroup = vim.api.nvim_create_augroup("svn-highlights", { clear = true })
+  vim.api.nvim_create_autocmd("ColorScheme", {
+    group = augroup,
+    callback = function() apply(user_highlights) end,
+  })
 end
 
 return M

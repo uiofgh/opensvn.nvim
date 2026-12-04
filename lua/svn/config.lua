@@ -6,10 +6,19 @@ M.defaults = {
   status = { show_unversioned = true, show_ignored = false, refresh_on_write = true, debounce_ms = 300 },
   log = { page_size = 100, search_page_size = 500, search_max_windows = 5, auto_load = true },
   blame = { delay_ms = 150, max_width = 60, date_format = "%Y-%m-%d", excerpt_chars = 48, keymap = "gB" },
+  signs = {
+    enable = true,
+    delay_ms = 150,
+    max_file_length = 40000,
+    priority = 6,
+    numhl = false,
+    linehl = false,
+    glyphs = { add = "│", change = "│", delete = "~", topdelete = "~", changedelete = "~" },
+  },
   encoding = { fallback = { "gb18030", "gbk" }, binary = "placeholder" },
   commit = { message_history_size = 50 },
   update = { accept = "postpone", keep_output = false },
-  keymaps = { workbench = true, log = true, blame = true, commit = true },
+  keymaps = { workbench = true, log = true, blame = true, commit = true, signs = true },
   highlights = {},
 }
 
