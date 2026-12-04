@@ -659,33 +659,40 @@ end
 
 local function create_view(ctx)
   ctx.list_buf = render.scratch("log-list", { filetype = "svnlog" })
-  ctx.list_win = vim.api.nvim_get_current_win()
-  vim.api.nvim_win_set_buf(ctx.list_win, ctx.list_buf)
-  render.set_win_opts(ctx.list_win)
   local mode = layout.log_split_mode()
   ctx.combined = mode == "narrow"
   if ctx.combined then
+    ctx.details_buf = render.scratch("log-combined", { filetype = "svnlogdetail" })
+    ctx.list_win = vim.api.nvim_get_current_win()
+    vim.api.nvim_win_set_buf(ctx.list_win, ctx.list_buf)
+    render.set_win_opts(ctx.list_win)
     vim.cmd "split"
     ctx.details_win = vim.api.nvim_get_current_win()
-    ctx.details_buf = render.scratch("log-combined", { filetype = "svnlogdetail" })
     vim.api.nvim_win_set_buf(ctx.details_win, ctx.details_buf)
     render.set_win_opts(ctx.details_win)
     vim.api.nvim_set_option_value("wrap", true, { win = ctx.details_win })
     vim.api.nvim_win_set_height(ctx.list_win, math.max(8, math.floor(vim.o.lines / 2)))
   else
+    -- Bottom: full-width diff.
+    ctx.diff_win = vim.api.nvim_get_current_win()
+    ctx.diff_buf = render.scratch("log-diff", { readonly = true, filetype = "svndiff", syntax = "diff" })
+    vim.api.nvim_win_set_buf(ctx.diff_win, ctx.diff_buf)
+    render.set_win_opts(ctx.diff_win)
+    -- Top row: revision list (left) | commit details + changed files (right).
+    vim.cmd "topleft split"
+    ctx.list_win = vim.api.nvim_get_current_win()
+    vim.api.nvim_win_set_buf(ctx.list_win, ctx.list_buf)
+    render.set_win_opts(ctx.list_win)
     vim.cmd "vsplit"
     ctx.details_win = vim.api.nvim_get_current_win()
     ctx.details_buf = render.scratch("log-details", { filetype = "svnlogdetail" })
     vim.api.nvim_win_set_buf(ctx.details_win, ctx.details_buf)
     render.set_win_opts(ctx.details_win)
     vim.api.nvim_set_option_value("wrap", true, { win = ctx.details_win })
-    vim.cmd "split"
-    ctx.diff_win = vim.api.nvim_get_current_win()
-    ctx.diff_buf = render.scratch("log-diff", { readonly = true, filetype = "svndiff", syntax = "diff" })
-    vim.api.nvim_win_set_buf(ctx.diff_win, ctx.diff_buf)
-    render.set_win_opts(ctx.diff_win)
-    vim.api.nvim_win_set_width(ctx.list_win, config.get().ui.sidebar_width)
-    vim.api.nvim_win_set_height(ctx.details_win, math.max(8, math.floor(vim.o.lines * 0.4)))
+    local ratio = config.get().ui.log_list_ratio or 0.5
+    local width = math.max(20, math.floor(vim.o.columns * ratio))
+    vim.api.nvim_win_set_width(ctx.list_win, width)
+    vim.api.nvim_win_set_height(ctx.list_win, math.max(8, math.floor(vim.o.lines * 0.4)))
   end
   vim.api.nvim_set_current_win(ctx.list_win)
   if config.get().keymaps.log then setup_keymaps(ctx) end

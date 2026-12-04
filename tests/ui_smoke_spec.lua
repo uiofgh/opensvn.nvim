@@ -103,6 +103,31 @@ describe("ui smoke", function()
     assert.is_true(cleared_ok)
   end)
 
+  it("uses a 50% list and full-width diff in the wide log layout", function()
+    local config = require "svn.config"
+    config.get()
+    local old_min = config.options.ui.min_log_split_width
+    config.options.ui.min_log_split_width = 0
+    local ok, err = pcall(function()
+      require("svn.ui.log").open(sess, { scope = "wc" })
+      local view = layout.valid "log"
+      assert.is_truthy(view)
+      local ctx = view.ctx
+      assert.is_false(ctx.combined)
+      assert.is_true(helpers.wait_for(function() return #ctx.revisions > 0 end))
+      local cols = vim.o.columns
+      local lw = vim.api.nvim_win_get_width(ctx.list_win)
+      local dw = vim.api.nvim_win_get_width(ctx.details_win)
+      local fw = vim.api.nvim_win_get_width(ctx.diff_win)
+      assert.is_true(lw >= math.floor(cols * 0.4), ("list width %d of %d"):format(lw, cols))
+      assert.is_true(lw <= math.ceil(cols * 0.6), ("list width %d of %d"):format(lw, cols))
+      assert.is_true(dw > 0)
+      assert.is_true(fw >= cols - 2, ("diff width %d of %d"):format(fw, cols))
+    end)
+    config.options.ui.min_log_split_width = old_min
+    if not ok then error(err) end
+  end)
+
   it("applies blame globally across file buffers", function()
     local blame = require "svn.ui.blame"
     vim.cmd("edit " .. vim.fn.fnameescape(env.wc .. "/a.txt"))

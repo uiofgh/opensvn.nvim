@@ -8,7 +8,7 @@ Requires Neovim ≥ 0.10 and the `svn` command-line client (≥ 1.8). No runtime
 
 - **Workbench** (`:Svn`): sectioned status (conflicts, modified, added, deleted, missing, unversioned), multi-select, per-entry diff preview, target commit, add/remove/revert.
 - **Commit tab**: read-only file manifest, multi-line message editor, recent-message history, targeted `svn commit` of the selected paths only.
-- **Log browser** (`:SvnLog`): file or working-copy history, paged loading, left revision list + right commit details and per-file diff. Reverse-merge a whole revision or a single file from a revision.
+- **Log browser** (`:SvnLog`): file or working-copy history, paged loading. Wide layout: revision list (50%) and commit details/changed files share the top row; the selected file diff spans the full width below. Reverse-merge a whole revision or a single file from a revision.
 - **Blame** (`:SvnBlame`): cycle off → current line → whole file virtual text (author · date · revision · log excerpt); `gB` opens the blamed revision.
 - **Update** (`:SvnUpdate` or `u` in the workbench): streaming `svn update --accept postpone`, conflict surfacing, manual remote check.
 - **Conflicts**: native Neovim diff layout with LOCAL/BASE/REMOTE panes and an editable merged result; quick `mine-full` / `base` / `theirs-full` accepts; tree conflicts can be marked resolved.
@@ -59,7 +59,7 @@ Defaults (all optional):
 ```lua
 require("svn").setup {
   cli = { binary = "svn", non_interactive = true },
-  ui = { sidebar_width = 36, min_split_width = 100, min_log_split_width = 120 },
+  ui = { sidebar_width = 36, log_list_ratio = 0.5, min_split_width = 100, min_log_split_width = 120 },
   status = { show_unversioned = true, show_ignored = false, refresh_on_write = true, debounce_ms = 300 },
   log = { page_size = 100, search_page_size = 500, search_max_windows = 5, auto_load = true },
   blame = { delay_ms = 150, max_width = 60, date_format = "%Y-%m-%d", excerpt_chars = 48, keymap = "gB" },
@@ -113,6 +113,8 @@ Inside any TUI view, `?` opens that view's key help. `:SvnHelp` (no argument) op
 | `?` / `q` | Help / close |
 
 ## Log keys
+
+Wide layout: the revision list (default 50% width) and the commit details/changed-files pane share the top row; the diff window is a separate full-width pane below. Narrow terminals use a revision list above a combined detail pane.
 
 | Key | Action |
 |---|---|

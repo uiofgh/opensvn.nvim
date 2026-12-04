@@ -150,9 +150,10 @@ badge and tree conflicts a `tree` badge.
 ==============================================================================
 6. LOG VIEW                                                     *opensvn-log*
 
-Two-pane layout: revisions on the left; commit details and changed files on
-the top right; the selected file diff below. At narrow widths the right side
-becomes a single combined detail pane.
+Two-pane top row with a full-width diff below: the revision list (50% width by
+default) and commit details/changed files share the top row; the selected file
+diff occupies the whole width underneath. At narrow widths the right side
+becomes a single combined detail pane below the list.
 
                                                            *opensvn-log-keys*
   j / k       navigate revisions (details and diff follow)
@@ -234,7 +235,7 @@ conflict can be marked resolved with `s` in the workbench (accept working).
 >lua
   require("svn").setup {
     cli = { binary = "svn", non_interactive = true },
-    ui = { sidebar_width = 36, min_split_width = 100, min_log_split_width = 120 },
+    ui = { sidebar_width = 36, log_list_ratio = 0.5, min_split_width = 100, min_log_split_width = 120 },
     status = { show_unversioned = true, show_ignored = false, refresh_on_write = true, debounce_ms = 300 },
     log = { page_size = 100, search_page_size = 500, search_max_windows = 5, auto_load = true },
     blame = { delay_ms = 150, max_width = 60, date_format = "%Y-%m-%d", excerpt_chars = 48, keymap = "gB" },
