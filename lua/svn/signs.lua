@@ -22,26 +22,40 @@ function M.join_lines(lines)
   return table.concat(lines, "\n") .. "\n"
 end
 
----Decode raw BASE bytes into UTF-8 lines.
+---Decode raw BASE bytes into the same text representation as the buffer.
+---When `fenc` is set, Neovim already converted the file to UTF-8 internally,
+---so BASE must be converted from the same encoding; when it is empty the
+---buffer holds raw bytes and BASE is compared raw.  Never guess an encoding:
+---text decoded with a different encoding than the buffer's `fenc` can make
+---the file unwritable (E513 conversion failed) after a hunk reset.
 ---@param raw string
----@param fallbacks string[]
+---@param fenc string buffer's 'fileencoding' ("" = raw bytes)
 ---@return string[]|nil lines
 ---@return string|nil reason "binary" | "undecodable"
-function M.decode_base(raw, fallbacks)
+function M.decode_base(raw, fenc)
   if raw:find("\0", 1, true) then return nil, "binary" end
-  raw = raw:gsub("^\239\187\191", "") -- UTF-8 BOM
+  local raw_bytes = fenc == nil or fenc == ""
+  if fenc == "utf-8" or fenc == "utf8" then
+    -- Neovim strips a UTF-8 BOM from the buffer text; BASE must match.
+    raw = raw:gsub("^\239\187\191", "")
+  end
   raw = raw:gsub("\r\n", "\n")
   local parts = vim.split(raw, "\n", { plain = true })
   if #parts > 0 and parts[#parts] == "" then table.remove(parts) end
   local out = {}
   for i, line in ipairs(parts) do
     line = line:gsub("\r$", "")
-    if encoding.is_valid_utf8(line) then
+    if raw_bytes then
+      out[i] = line
+    elseif fenc == "utf-8" or fenc == "utf8" then
+      if not encoding.is_valid_utf8(line) then return nil, "undecodable" end
       out[i] = line
     else
-      local decoded, encname = encoding.decode_line(line, fallbacks)
-      if not decoded then return nil, encname == "binary" and "binary" or "undecodable" end
-      out[i] = decoded
+      local ok, converted = pcall(vim.fn.iconv, line, fenc, "utf-8")
+      if not ok or type(converted) ~= "string" or not encoding.is_valid_utf8(converted) then
+        return nil, "undecodable"
+      end
+      out[i] = converted
     end
   end
   return out
@@ -248,7 +262,7 @@ local function load_base(st, cb)
         finish "unavailable"
         return
       end
-      local lines, reason = M.decode_base(res.stdout, cfg.encoding.fallback)
+      local lines, reason = M.decode_base(res.stdout, vim.bo[st.buf].fileencoding)
       if not lines then
         st.base = nil
         finish(reason or "undecodable")
