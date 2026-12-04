@@ -2,8 +2,13 @@ local cli = require "svn.cli"
 local blame_model = require "svn.model.blame"
 local log_model = require "svn.model.log"
 local config = require "svn.config"
+local buffer_util = require "svn.buffer"
 
 local M = {}
+
+function M.eligible(buf)
+  return buffer_util.eligible(buf)
+end
 
 M.global_mode = "off"
 
@@ -59,28 +64,6 @@ function M.format(line, opts, message)
   local text = table.concat(parts, " · ")
   if opts.max_width then text = truncate_end(text, opts.max_width) end
   return text
-end
-
-local function in_svn_wc(path)
-  local dir = vim.fs.dirname(path)
-  while dir and dir ~= "" do
-    local stat = vim.uv.fs_stat(dir .. "/.svn")
-    if stat and stat.type == "directory" then return true end
-    local parent = vim.fs.dirname(dir)
-    if parent == dir then break end
-    dir = parent
-  end
-  return false
-end
-
-function M.eligible(buf)
-  if not buf or not vim.api.nvim_buf_is_valid(buf) then return false end
-  local name = vim.api.nvim_buf_get_name(buf)
-  if name == "" then return false end
-  if vim.bo[buf].buftype ~= "" then return false end
-  local stat = vim.uv.fs_stat(name)
-  if not stat or stat.type ~= "file" then return false end
-  return in_svn_wc(name)
 end
 
 local function available_width(st)
