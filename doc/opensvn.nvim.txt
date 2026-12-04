@@ -214,9 +214,11 @@ file/directory path.
   r           reload (keeps an active search)
   ? / q       help / close
 
-Rows are color-coded: the working copy's base revision uses `SvnLogBase`;
-revisions newer than the base (remote commits not yet updated) use
-`SvnLogRemote`. The winbar shows the loaded range and `base r<N>`.
+Rows are color-coded: the working copy's base revision uses `SvnLogBase`
+(linked to `Visual`); revisions newer than the base (remote commits not yet
+updated) use `SvnLogRemote` (linked to `DiffAdd`). When the base revision is
+not among the loaded rows, a non-selectable `-- base rN --` marker line is
+inserted at the boundary. The winbar shows the loaded range and `base r<N>`.
 
 Search runs server-side with `svn log --search`: it matches the author, date,
 commit message text and changed paths. Patterns use SVN glob syntax (`?`,

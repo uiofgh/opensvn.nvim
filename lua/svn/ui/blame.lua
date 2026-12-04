@@ -368,7 +368,7 @@ function M.state(buf)
 end
 
 function M.cycle(buf)
-  buf = buf or vim.api.nvim_get_current_buf()
+  if not buf or buf == 0 then buf = vim.api.nvim_get_current_buf() end
   require("svn").ensure_setup()
   if M.global_mode == "off" then
     if not M.eligible(buf) then
@@ -394,14 +394,15 @@ function M.cycle(buf)
 end
 
 function M.line_commit(buf)
-  buf = buf or vim.api.nvim_get_current_buf()
+  if not buf or buf == 0 then buf = vim.api.nvim_get_current_buf() end
   require("svn").ensure_setup()
   local name = vim.api.nvim_buf_get_name(buf)
   if name == "" or vim.bo[buf].buftype ~= "" then
     notify("Line commit needs a file buffer", vim.log.levels.WARN)
     return
   end
-  local win = vim.fn.bufwinid(buf)
+  local win = vim.api.nvim_get_current_win()
+  if vim.api.nvim_win_get_buf(win) ~= buf then win = vim.fn.bufwinid(buf) end
   if win == -1 then
     notify("Buffer is not visible in a window", vim.log.levels.WARN)
     return

@@ -28,21 +28,56 @@ local function fmt_date(iso)
   return iso:sub(1, 16)
 end
 
+---Build revision rows, highlight marks and cursor line mappings.
+---When `base_rev` is not among the loaded revisions, a non-selectable
+---"── base rN ──" marker line is inserted at the remote/local boundary so
+---the working copy's current revision is always visible.
+---@return string[] rows
+---@return table[] marks 1-based body line -> highlight group
+---@return table<integer, integer> line_to_rev body line -> revision index
+---@return table<integer, integer> rev_to_line revision index -> body line
 function M.build_rows(revisions, width, base_rev)
   local rows, marks = {}, {}
-  for _, r in ipairs(revisions) do
-    local msg = (r.message or ""):gsub("%s+", " ")
-    local row = ("r%-6d %-10s %s  %s"):format(r.revision, (r.author or "?"):sub(1, 10), fmt_date(r.date), msg)
-    rows[#rows + 1] = render.truncate_middle(row, width)
-    if base_rev then
-      if r.revision == base_rev then
-        marks[#marks + 1] = { line = #rows, group = "SvnLogBase" }
-      elseif r.revision > base_rev then
-        marks[#marks + 1] = { line = #rows, group = "SvnLogRemote" }
-      end
+  local line_to_rev, rev_to_line = {}, {}
+  local base_ok = base_rev and base_rev > 0
+  local base_present, remote_count = false, 0
+  if base_ok then
+    for _, r in ipairs(revisions) do
+      if r.revision == base_rev then base_present = true end
+      if r.revision > base_rev then remote_count = remote_count + 1 end
     end
   end
-  return rows, marks
+  local insert_at = (base_ok and not base_present) and (remote_count + 1) or nil
+  local line = 0
+  local function push(text, rev_idx, hl)
+    line = line + 1
+    rows[line] = text
+    if rev_idx then
+      line_to_rev[line] = rev_idx
+      rev_to_line[rev_idx] = line
+    end
+    if hl then marks[#marks + 1] = { line = line, group = hl } end
+  end
+  for i, r in ipairs(revisions) do
+    if insert_at and i == insert_at then
+      push(("── base r%d ──"):format(base_rev), nil, "SvnLogBase")
+    end
+    local msg = (r.message or ""):gsub("%s+", " ")
+    local row = ("r%-6d %-10s %s  %s"):format(r.revision, (r.author or "?"):sub(1, 10), fmt_date(r.date), msg)
+    local hl
+    if base_ok then
+      if r.revision == base_rev then
+        hl = "SvnLogBase"
+      elseif r.revision > base_rev then
+        hl = "SvnLogRemote"
+      end
+    end
+    push(render.truncate_middle(row, width), i, hl)
+  end
+  if insert_at and insert_at > #revisions then
+    push(("── base r%d ──"):format(base_rev), nil, "SvnLogBase")
+  end
+  return rows, marks, line_to_rev, rev_to_line
 end
 
 function M.detail(rev)
@@ -124,7 +159,7 @@ local function update_winbar(ctx)
     local bottom = ctx.revisions[#ctx.revisions].revision
     range = top == bottom and (" · r" .. top) or (" · r" .. top .. ".." .. bottom)
   end
-  local base = ctx.session.revision and (" · base r" .. ctx.session.revision) or ""
+  local base = ctx.session.revision and ctx.session.revision > 0 and (" · base r" .. ctx.session.revision) or ""
   render.winbar(ctx.list_win, ("SVN log · %s%s%s%s%s%s · ? help"):format(scope, range, base, search, loading, busy))
   if ctx.details_win and vim.api.nvim_win_is_valid(ctx.details_win) then
     render.winbar(ctx.details_win, "commit details · ? help")
@@ -173,7 +208,7 @@ end
 local function render_list(ctx)
   if not vim.api.nvim_buf_is_valid(ctx.list_buf) then return end
   local width = vim.api.nvim_win_get_width(ctx.list_win)
-  local body, body_marks = M.build_rows(ctx.revisions, width, ctx.session.revision)
+  local body, body_marks, line_to_rev, rev_to_line = M.build_rows(ctx.revisions, width, ctx.session.revision)
   if #body == 0 then
     if ctx.search_query then
       if ctx.loading then
@@ -189,11 +224,15 @@ local function render_list(ctx)
     else
       body = { ctx.loading and "Loading revisions…" or "No log entries" }
     end
-    body_marks = {}
+    body_marks, line_to_rev, rev_to_line = {}, {}, {}
   end
   local lines = { list_header(ctx) }
   for _, l in ipairs(body) do table.insert(lines, l) end
-  ctx.list_offset = 1
+  ctx.line_to_rev, ctx.rev_to_line = {}, {}
+  for body_line, idx in pairs(line_to_rev) do
+    ctx.line_to_rev[body_line + 1] = idx
+    ctx.rev_to_line[idx] = body_line + 1
+  end
   local highlights = { { line = 0, group = "SvnHeader" } }
   for _, h in ipairs(body_marks) do table.insert(highlights, h) end
   render.set_buffer(ctx.list_buf, {
@@ -341,7 +380,8 @@ local function load_page(ctx, append)
       ctx.done = #revs < page_size
       render_list(ctx)
       if not ctx.selected_rev_idx and #ctx.revisions > 0 then
-        pcall(vim.api.nvim_win_set_cursor, ctx.list_win, { (ctx.list_offset or 1) + 1, 0 })
+        local first_line = (ctx.rev_to_line and ctx.rev_to_line[1]) or 2
+        pcall(vim.api.nvim_win_set_cursor, ctx.list_win, { first_line, 0 })
         select_revision(ctx, 1)
       end
     end,
@@ -735,16 +775,16 @@ local function setup_autocmds(ctx)
     buffer = ctx.list_buf,
     callback = function()
       local line = vim.api.nvim_win_get_cursor(ctx.list_win)[1]
-      local idx = line - (ctx.list_offset or 1)
+      local idx = ctx.line_to_rev and ctx.line_to_rev[line]
       ctx.sel_gen = (ctx.sel_gen or 0) + 1
       local gen = ctx.sel_gen
       vim.defer_fn(function()
         if gen ~= ctx.sel_gen then return end
         if not layout.valid(VIEW) then return end
-        select_revision(ctx, idx)
+        if idx then select_revision(ctx, idx) end
       end, 100)
-      if config.get().log.auto_load and idx >= 1 and ctx.revisions[idx] then
-        if idx >= #ctx.revisions - 1 then load_more(ctx) end
+      if config.get().log.auto_load and idx and ctx.revisions[idx] and idx >= #ctx.revisions - 1 then
+        load_more(ctx)
       end
     end,
   })

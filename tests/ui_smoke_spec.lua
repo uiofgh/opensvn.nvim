@@ -220,7 +220,7 @@ describe("ui smoke", function()
     local keys = {}
     for _, m in ipairs(vim.api.nvim_buf_get_keymap(buf, "n")) do keys[m.lhs] = true end
     assert.is_nil(keys["gB"])
-    blame.line_commit(buf)
+    blame.line_commit(0)
     local opened = helpers.wait_for(function()
       local v = layout.valid "log"
       return v and v.ctx and v.ctx.pinned_rev == 1

@@ -153,7 +153,7 @@ describe("log_view", function()
   end)
 
   it("color-marks the base revision and newer remote rows", function()
-    local rows, marks = logview.build_rows({
+    local rows, marks, line_to_rev, rev_to_line = logview.build_rows({
       { revision = 3, author = "a", date = "2026-12-01T00:00:00Z", message = "r3" },
       { revision = 2, author = "a", date = "2026-12-01T00:00:00Z", message = "r2" },
       { revision = 1, author = "a", date = "2026-12-01T00:00:00Z", message = "r1" },
@@ -163,6 +163,29 @@ describe("log_view", function()
       { line = 1, group = "SvnLogRemote" },
       { line = 2, group = "SvnLogBase" },
     }, marks)
+    assert.are.equal(1, line_to_rev[1])
+    assert.are.equal(2, line_to_rev[2])
+    assert.are.equal(3, rev_to_line[3])
+  end)
+
+  it("inserts a base marker when the base revision is not loaded", function()
+    local rows, marks, line_to_rev, rev_to_line = logview.build_rows({
+      { revision = 5, author = "a", date = "2026-12-01T00:00:00Z", message = "r5" },
+      { revision = 4, author = "a", date = "2026-12-01T00:00:00Z", message = "r4" },
+      { revision = 2, author = "a", date = "2026-12-01T00:00:00Z", message = "r2" },
+      { revision = 1, author = "a", date = "2026-12-01T00:00:00Z", message = "r1" },
+    }, 80, 3)
+    assert.are.equal("── base r3 ──", rows[3])
+    assert.are.same({
+      { line = 1, group = "SvnLogRemote" },
+      { line = 2, group = "SvnLogRemote" },
+      { line = 3, group = "SvnLogBase" },
+    }, marks)
+    assert.are.equal(1, line_to_rev[1])
+    assert.are.equal(2, line_to_rev[2])
+    assert.is_nil(line_to_rev[3])
+    assert.are.equal(3, line_to_rev[4])
+    assert.are.equal(4, rev_to_line[3])
   end)
 
   it("builds detail lines with message and paths", function()

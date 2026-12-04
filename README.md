@@ -159,7 +159,7 @@ Log scopes:
 | `r` | Reload (keeps an active search) |
 | `?` / `q` | Help / close |
 
-Rows are color-coded: the working copy's base revision uses `SvnLogBase`, and revisions newer than the base (remote commits you have not updated to) use `SvnLogRemote`. The winbar shows the loaded range plus `base r<N>`.
+Rows are color-coded: the working copy's base revision uses `SvnLogBase` (linked to `Visual`), and revisions newer than the base (remote commits you have not updated to) use `SvnLogRemote` (linked to `DiffAdd`). When the base revision itself is not among the loaded rows, a non-selectable `── base rN ──` marker line is inserted at the boundary, so the current version is always visible. The winbar shows the loaded range plus `base r<N>`.
 
 Search runs server-side with `svn log --search`, so it can find commits that are not loaded yet. It starts at HEAD and queries configurable revision windows (`log.search_page_size`, default 500); when nothing matches it automatically continues up to `log.search_max_windows` windows (default 5), and `l` searches further. Patterns use SVN glob syntax (`?`, `*`, `[abc]`), are case-insensitive, and match the author, date, commit message and changed paths. Matches are highlighted in the list, details and diff.
 
