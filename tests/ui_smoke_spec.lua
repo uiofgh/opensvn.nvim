@@ -53,6 +53,56 @@ describe("ui smoke", function()
     assert.is_true(ok)
   end)
 
+  it("searches the log and clears the filter", function()
+    vim.fn.writefile({ "parser fix" }, env.wc .. "/a.txt")
+    helpers.sh({ "svn", "commit", "-q", "-m", "fix parser bug" }, { cwd = env.wc })
+    require("svn.ui.log").open(sess, { scope = "wc" })
+    local view = layout.valid "log"
+    assert.is_truthy(view)
+    local ctx = view.ctx
+    assert.is_true(helpers.wait_for(function() return #ctx.revisions > 0 end))
+
+    local function invoke(lhs)
+      for _, m in ipairs(vim.api.nvim_buf_get_keymap(ctx.list_buf, "n")) do
+        if m.lhs == lhs and m.callback then
+          m.callback()
+          return true
+        end
+      end
+      return false
+    end
+
+    local orig_input = vim.ui.input
+    vim.ui.input = function(_, cb) cb "parser" end
+    local ok = pcall(invoke, "/")
+    vim.ui.input = orig_input
+    assert.is_true(ok)
+
+    local searched = helpers.wait_for(function()
+      return ctx.search_query == "parser" and #ctx.revisions > 0
+    end)
+    assert.is_true(searched)
+    local found = false
+    for _, r in ipairs(ctx.revisions) do
+      if (r.message or ""):find("parser", 1, true) then found = true end
+    end
+    assert.is_true(found)
+
+    local cleared = false
+    for _, m in ipairs(vim.api.nvim_buf_get_keymap(ctx.list_buf, "n")) do
+      if m.lhs == "c" and m.callback then
+        m.callback()
+        cleared = true
+        break
+      end
+    end
+    assert.is_true(cleared)
+    local cleared_ok = helpers.wait_for(function()
+      return ctx.search_query == nil and #ctx.revisions > 0
+    end)
+    assert.is_true(cleared_ok)
+  end)
+
   it("applies blame globally across file buffers", function()
     local blame = require "svn.ui.blame"
     vim.cmd("edit " .. vim.fn.fnameescape(env.wc .. "/a.txt"))

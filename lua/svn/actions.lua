@@ -1,5 +1,6 @@
 local cli = require "svn.cli"
 local xml = require "svn.xml"
+local log_model = require "svn.model.log"
 
 local M = {}
 
@@ -224,6 +225,48 @@ function M.file_url(session, abs_path, cb)
       local entry = xml.find(root, "entry")
       res.url = xml.text(xml.find(entry, "url"))
       if cb then cb(res) end
+    end,
+  })
+end
+
+function M.head_revision(session, url, cb)
+  cli.run({ "info", "--xml", "--", url }, {
+    cwd = session.root,
+    on_exit = function(res)
+      if res.code ~= 0 then
+        if cb then cb(res) end
+        return
+      end
+      local ok, root = pcall(xml.parse, res.stdout)
+      if not ok then
+        if cb then cb { code = -1, stderr = root, stdout = "" } end
+        return
+      end
+      local entry = xml.find(root, "entry")
+      res.revision = entry and tonumber(xml.attr(entry, "revision")) or nil
+      if not res.revision then
+        res.code = -1
+        res.stderr = "Unable to determine HEAD revision for " .. url
+      end
+      if cb then cb(res) end
+    end,
+  })
+end
+
+function M.search_log(session, target, query, top, bottom, cb)
+  cli.run({ "log", "--xml", "-v", "--search", query, "-r", top .. ":" .. bottom, "--", target }, {
+    cwd = session.root,
+    on_exit = function(res)
+      if res.code ~= 0 then
+        if cb then cb(res, nil) end
+        return
+      end
+      local ok, revs = pcall(log_model.parse, res.stdout)
+      if not ok then
+        if cb then cb({ code = -1, stderr = revs, stdout = "" }, nil) end
+        return
+      end
+      if cb then cb(res, revs) end
     end,
   })
 end

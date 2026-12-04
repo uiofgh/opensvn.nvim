@@ -21,10 +21,12 @@ local help = {
     "",
     "j/k      navigate revisions       Tab     cycle panes",
     "<CR>     focus details            t       toggle file/WC scope",
-    "l        load older revisions     r       reload",
+    "/        search history           c       clear search",
+    "l        search/load older        r       reload",
     "R        reverse-merge revision   gf      reverse-merge selected file",
     "y        yank revision            ?       help",
     "q        close",
+    "Search uses svn glob syntax (? * [abc]) over author/date/message/path.",
   },
   commit = {
     "opensvn commit · ? close",
@@ -76,10 +78,13 @@ local help = {
     "Log",
     "  j/k      navigate revisions      Tab      cycle panes",
     "  <CR>     focus details           t        toggle file/WC scope",
-    "  l        load older revisions    r        reload",
+    "  /        search history          c        clear search",
+    "  l        search/load older       r        reload",
     "  R        reverse-merge revision  gf       reverse-merge selected file",
     "  y        yank revision           ?        help",
     "  q        close",
+    "  Search: svn glob syntax (? * [abc]), case-insensitive; matches author,",
+    "  date, message text and changed paths; searches older windows on demand.",
     "",
     "Commit",
     "  <C-s>    submit                 q        cancel",
@@ -105,7 +110,7 @@ local help = {
 function M.open(kind)
   kind = kind or "all"
   local lines = help[kind] or help.all
-  local buf = render.scratch("help", { readonly = true })
+  local buf = render.scratch("help", { readonly = true, filetype = "svnhelp" })
   render.set_buffer(buf, render.build_lines(lines))
 
   local max_width = math.max(20, vim.o.columns - 4)

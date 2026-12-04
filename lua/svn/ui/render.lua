@@ -43,6 +43,7 @@ function M.scratch(name, opts)
   vim.bo[buf].swapfile = false
   vim.bo[buf].modifiable = true
   vim.bo[buf].filetype = opts.filetype or ""
+  if opts.syntax then vim.bo[buf].syntax = opts.syntax end
   if opts.readonly then
     vim.bo[buf].readonly = true
   end

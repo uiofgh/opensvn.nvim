@@ -48,7 +48,7 @@ function M.open(session, paths, entries, on_done)
     end
   end
   layout.open_tab(VIEW, function(v)
-    local manifest_buf = render.scratch("commit-manifest", { readonly = true })
+    local manifest_buf = render.scratch("commit-manifest", { readonly = true, filetype = "svncommitmanifest" })
     render.set_buffer(manifest_buf, render.build_lines(M.manifest_lines(entries)))
     local manifest_win = vim.api.nvim_get_current_win()
     vim.api.nvim_win_set_buf(manifest_win, manifest_buf)

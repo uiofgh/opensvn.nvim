@@ -625,8 +625,8 @@ function M.open_session(sess)
   end
   local created_view
   created_view = layout.open_tab(VIEW, function(v)
-    local list_buf = render.scratch "workbench-list"
-    local diff_buf = render.scratch("workbench-diff", { readonly = true, filetype = "diff" })
+    local list_buf = render.scratch("workbench-list", { filetype = "svnworkbench" })
+    local diff_buf = render.scratch("workbench-diff", { readonly = true, filetype = "svndiff", syntax = "diff" })
     local list_win = vim.api.nvim_get_current_win()
     vim.api.nvim_win_set_buf(list_win, list_buf)
     render.set_win_opts(list_win)

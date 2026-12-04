@@ -157,4 +157,57 @@ describe("actions", function()
       assert.are_not.equal("conflicted", e.item)
     end
   end)
+
+  it("finds HEAD and searches log messages and paths", function()
+    local env = helpers.create_repo()
+    vim.fn.writefile({ "a" }, env.wc .. "/a.txt")
+    vim.fn.writefile({ "d" }, env.wc .. "/docs.txt")
+    helpers.sh({ "svn", "add", "a.txt", "docs.txt" }, { cwd = env.wc })
+    helpers.sh({ "svn", "commit", "-q", "-m", "initial setup" }, { cwd = env.wc })
+    helpers.sh({ "svn", "update", "-q" }, { cwd = env.wc })
+    vim.fn.writefile({ "a2" }, env.wc .. "/a.txt")
+    helpers.sh({ "svn", "commit", "-q", "-m", "fix parser bug" }, { cwd = env.wc })
+    helpers.sh({ "svn", "update", "-q" }, { cwd = env.wc })
+    vim.fn.writefile({ "d2" }, env.wc .. "/docs.txt")
+    helpers.sh({ "svn", "commit", "-q", "-m", "docs update" }, { cwd = env.wc })
+    local s = open_session(env.wc)
+
+    local done, head = false, nil
+    actions.head_revision(s, env.url, function(res)
+      head = res.revision
+      done = true
+    end)
+    assert.is_true(helpers.wait_for(function() return done end))
+    assert.are.equal(3, head)
+
+    done = false
+    local revs
+    actions.search_log(s, env.url, "parser", 3, 1, function(_, list)
+      revs = list
+      done = true
+    end)
+    assert.is_true(helpers.wait_for(function() return done end))
+    assert.are.equal(1, #revs)
+    assert.are.equal(2, revs[1].revision)
+    assert.is_truthy(revs[1].message:find("parser", 1, true))
+
+    done = false
+    actions.search_log(s, env.url, "a.txt", 3, 1, function(_, list)
+      revs = list
+      done = true
+    end)
+    assert.is_true(helpers.wait_for(function() return done end))
+    assert.are.equal(2, #revs)
+    assert.are.equal(2, revs[1].revision)
+    assert.are.equal(1, revs[2].revision)
+
+    done = false
+    actions.search_log(s, env.url, "parser", 2, 1, function(_, list)
+      revs = list
+      done = true
+    end)
+    assert.is_true(helpers.wait_for(function() return done end))
+    assert.are.equal(1, #revs)
+    assert.are.equal(2, revs[1].revision)
+  end)
 end)

@@ -70,6 +70,32 @@ function M.local_path(relative_url, repo_path)
   return nil
 end
 
+function M.glob_to_vim(glob)
+  if not glob or glob == "" then return nil end
+  local out = {}
+  local i = 1
+  while i <= #glob do
+    local c = glob:sub(i, i)
+    if c == "*" then
+      out[#out + 1] = ".*"
+    elseif c == "?" then
+      out[#out + 1] = "."
+    elseif c == "[" then
+      local j = glob:find("]", i + 1, true)
+      if j then
+        out[#out + 1] = glob:sub(i, j)
+        i = j
+      else
+        out[#out + 1] = "\\["
+      end
+    else
+      out[#out + 1] = (c:gsub("[%.%^%$%~%*%[%]\\]", "\\%0"))
+    end
+    i = i + 1
+  end
+  return "\\c" .. table.concat(out)
+end
+
 local function update_winbar(ctx)
   if not vim.api.nvim_win_is_valid(ctx.list_win) then return end
   local scope
@@ -78,9 +104,13 @@ local function update_winbar(ctx)
   else
     scope = "WC"
   end
+  local search = ""
+  if ctx.search_query then
+    search = (" · search:%s · %d matches"):format(render.truncate_middle(ctx.search_query, 30), #ctx.revisions)
+  end
   local busy = ctx.session.busy and " · busy…" or ""
-  local loading = ctx.loading and " · loading…" or ""
-  render.winbar(ctx.list_win, ("SVN log · %s · %d revisions%s%s · ? help"):format(scope, #ctx.revisions, loading, busy))
+  local loading = ctx.loading and (ctx.search_query and " · searching…" or " · loading…") or ""
+  render.winbar(ctx.list_win, ("SVN log · %s%s%s%s · ? help"):format(scope, search, loading, busy))
   if ctx.details_win and vim.api.nvim_win_is_valid(ctx.details_win) then
     render.winbar(ctx.details_win, "commit details · ? help")
   end
@@ -89,16 +119,78 @@ local function update_winbar(ctx)
   end
 end
 
+local function clear_search_highlights(ctx)
+  for _, h in ipairs(ctx.search_highlights or {}) do
+    if vim.api.nvim_win_is_valid(h.win) then
+      vim.api.nvim_win_call(h.win, function() pcall(vim.fn.matchdelete, h.id) end)
+    end
+  end
+  ctx.search_highlights = {}
+end
+
+local function apply_search_highlights(ctx)
+  clear_search_highlights(ctx)
+  if not ctx.search_query or ctx.search_query == "" then return end
+  local pattern = M.glob_to_vim(ctx.search_query)
+  if not pattern then return end
+  for _, win in ipairs { ctx.list_win, ctx.details_win, ctx.diff_win } do
+    if win and vim.api.nvim_win_is_valid(win) then
+      local id = vim.api.nvim_win_call(win, function()
+        local ok, res = pcall(vim.fn.matchadd, "Search", pattern)
+        return ok and res or 0
+      end)
+      if id and id > 0 then table.insert(ctx.search_highlights, { win = win, id = id }) end
+    end
+  end
+end
+
+local function list_header(ctx)
+  local scope
+  if ctx.scope == "file" then
+    scope = "file " .. vim.fn.fnamemodify(ctx.file_path or "?", ":t")
+  else
+    scope = "WC"
+  end
+  local search = ""
+  if ctx.search_query then
+    search = (" · /%s · %d matches"):format(ctx.search_query, #ctx.revisions)
+  end
+  local loading = ctx.loading and (ctx.search_query and " · searching…" or " · loading…") or ""
+  local width = vim.api.nvim_win_get_width(ctx.list_win)
+  return render.truncate_middle(("Log · %s%s%s"):format(scope, search, loading), width)
+end
+
 local function render_list(ctx)
   if not vim.api.nvim_buf_is_valid(ctx.list_buf) then return end
   local width = vim.api.nvim_win_get_width(ctx.list_win)
-  local rows = M.build_rows(ctx.revisions, width)
-  if #rows == 0 then rows = { ctx.loading and "Loading revisions…" or "No log entries" } end
-  render.set_buffer(ctx.list_buf, { lines = rows, highlights = {} })
+  local body = M.build_rows(ctx.revisions, width)
+  if #body == 0 then
+    if ctx.search_query then
+      if ctx.loading then
+        body = { "Searching…" }
+      elseif ctx.search_range then
+        body = {
+          ("No matches in r%d..r%d"):format(ctx.search_range.top, ctx.search_range.bottom),
+          "l search older · / change query · c clear",
+        }
+      else
+        body = { "No matches · / change query · c clear" }
+      end
+    else
+      body = { ctx.loading and "Loading revisions…" or "No log entries" }
+    end
+  end
+  local lines = { list_header(ctx) }
+  for _, l in ipairs(body) do table.insert(lines, l) end
+  ctx.list_offset = 1
+  render.set_buffer(ctx.list_buf, {
+    lines = lines,
+    highlights = { { line = 0, group = "SvnHeader" } },
+  })
   update_winbar(ctx)
-  if #rows > 0 then
+  if #lines > 0 then
     local cur = vim.api.nvim_win_get_cursor(ctx.list_win)
-    if cur[1] > #rows then pcall(vim.api.nvim_win_set_cursor, ctx.list_win, { #rows, 0 }) end
+    if cur[1] > #lines then pcall(vim.api.nvim_win_set_cursor, ctx.list_win, { #lines, 0 }) end
   end
 end
 
@@ -191,6 +283,7 @@ local function load_page(ctx, append)
   end
   ctx.loading = true
   update_winbar(ctx)
+  render_list(ctx)
   local args = { "log", "--xml", "-v", "-l", tostring(page_size) }
   if append then
     table.insert(args, "-r")
@@ -229,14 +322,14 @@ local function load_page(ctx, append)
       ctx.done = #revs < page_size
       render_list(ctx)
       if not ctx.selected_rev_idx and #ctx.revisions > 0 then
-        pcall(vim.api.nvim_win_set_cursor, ctx.list_win, { 1, 0 })
+        pcall(vim.api.nvim_win_set_cursor, ctx.list_win, { (ctx.list_offset or 1) + 1, 0 })
         select_revision(ctx, 1)
       end
     end,
   })
 end
 
-local function reload(ctx)
+local function reset_results(ctx)
   ctx.gen = (ctx.gen or 0) + 1
   ctx.revisions = {}
   ctx.done = false
@@ -244,10 +337,127 @@ local function reload(ctx)
   ctx.selected_rev_idx = nil
   ctx.current_rev = nil
   ctx.selected_path = nil
+  ctx.detail_file_map = nil
   ctx.diff_cache = {}
   ctx.diff_gen = (ctx.diff_gen or 0) + 1
+  ctx.search_next_bottom = nil
+  ctx.search_range = nil
+  ctx.search_windows = 0
+end
+
+local function search_fetch(ctx, auto_continue)
+  if ctx.loading or ctx.done then return end
+  local cfg = config.get().log
+  local top = ctx.search_next_bottom
+  if not top or top < 1 then
+    ctx.done = true
+    return
+  end
+  local bottom = math.max(1, top - (cfg.search_page_size or 500) + 1)
+  ctx.loading = true
+  ctx.search_range = { top = top, bottom = bottom }
+  ctx.search_windows = (ctx.search_windows or 0) + 1
+  update_winbar(ctx)
   render_list(ctx)
+  local gen = ctx.gen
+  actions.search_log(ctx.session, ctx.target_url, ctx.search_query, top, bottom, function(res, revs)
+    if gen ~= ctx.gen then return end
+    ctx.loading = false
+    if not revs then
+      update_winbar(ctx)
+      error_ui.show(res, "Log search failed. Ensure svn supports --search (1.8+).")
+      return
+    end
+    local seen = {}
+    for _, r in ipairs(ctx.revisions) do seen[r.revision] = true end
+    for _, r in ipairs(revs) do
+      if r.revision and not seen[r.revision] then
+        seen[r.revision] = true
+        table.insert(ctx.revisions, r)
+      end
+    end
+    ctx.search_next_bottom = bottom - 1
+    ctx.done = bottom <= 1
+    render_list(ctx)
+    if #ctx.revisions > 0 and not ctx.selected_rev_idx then
+      pcall(vim.api.nvim_win_set_cursor, ctx.list_win, { 1, 0 })
+      select_revision(ctx, 1)
+    end
+    if auto_continue and #ctx.revisions == 0 and not ctx.done and (ctx.search_windows or 0) < (cfg.search_max_windows or 5) then
+      search_fetch(ctx, true)
+    end
+  end)
+end
+
+local function start_search(ctx, query)
+  reset_results(ctx)
+  ctx.search_query = query
+  apply_search_highlights(ctx)
+  if ctx.pinned_rev then
+    ctx.search_next_bottom = ctx.pinned_rev
+    search_fetch(ctx, true)
+    return
+  end
+  local gen = ctx.gen
+  ctx.loading = true
+  render_list(ctx)
+  update_winbar(ctx)
+  actions.head_revision(ctx.session, ctx.target_url, function(res)
+    if gen ~= ctx.gen then return end
+    ctx.loading = false
+    if res.code ~= 0 or not res.revision then
+      update_winbar(ctx)
+      error_ui.show(res, "Unable to start search: HEAD revision lookup failed.")
+      ctx.search_query = nil
+      clear_search_highlights(ctx)
+      load_page(ctx, false)
+      return
+    end
+    ctx.search_next_bottom = res.revision
+    search_fetch(ctx, true)
+  end)
+end
+
+local function clear_search(ctx)
+  if not ctx.search_query then return end
+  ctx.search_query = nil
+  clear_search_highlights(ctx)
+  reset_results(ctx)
   load_page(ctx, false)
+end
+
+local function prompt_search(ctx)
+  vim.ui.input({
+    prompt = "Search log (glob: ? * [abc]; matches author/date/message/changed path): ",
+    default = ctx.search_query or "",
+  }, function(input)
+    if input == nil then return end
+    input = vim.trim(input)
+    if input == "" then
+      clear_search(ctx)
+    else
+      start_search(ctx, input)
+    end
+  end)
+end
+
+local function load_more(ctx)
+  if ctx.search_query then
+    search_fetch(ctx, false)
+  else
+    load_page(ctx, true)
+  end
+end
+
+local function reload(ctx)
+  local query = ctx.search_query
+  reset_results(ctx)
+  if query then
+    start_search(ctx, query)
+  else
+    ctx.search_query = nil
+    load_page(ctx, false)
+  end
 end
 
 local function resolve_file_url(ctx, cb)
@@ -367,12 +577,15 @@ local function setup_keymaps(ctx)
   local panes = ctx.combined and { ctx.list_win, ctx.details_win } or { ctx.list_win, ctx.details_win, ctx.diff_win }
   local function cycle_back() layout.focus_reverse_cycle(panes) end
   local function close()
+    clear_search_highlights(ctx)
     if ctx.augroup then pcall(vim.api.nvim_del_augroup_by_id, ctx.augroup) end
     if ctx.unsubscribe then ctx.unsubscribe() end
     layout.close_view(VIEW)
   end
   local function common(buf)
     map(buf, "?", function() help.open "log" end, "Help")
+    map(buf, "/", function() prompt_search(ctx) end, "Search log")
+    map(buf, "c", function() clear_search(ctx) end, "Clear search")
     map(buf, "q", close, "Close")
     map(buf, "R", function() merge_rev(ctx) end, "Reverse-merge revision")
     map(buf, "gf", function() merge_file(ctx) end, "Reverse-merge file")
@@ -386,7 +599,7 @@ local function setup_keymaps(ctx)
   common(ctx.list_buf)
   map(ctx.list_buf, "<CR>", function() vim.api.nvim_set_current_win(ctx.details_win) end, "Focus details")
   map(ctx.list_buf, "t", function() toggle_scope(ctx) end, "Toggle scope")
-  map(ctx.list_buf, "l", function() load_page(ctx, true) end, "Load older revisions")
+  map(ctx.list_buf, "l", function() load_more(ctx) end, "Load older revisions")
   map(ctx.list_buf, "r", function() reload(ctx) end, "Reload")
   map(ctx.list_buf, "<Tab>", function() layout.focus_cycle(panes) end, "Cycle panes")
   map(ctx.list_buf, "<S-Tab>", cycle_back, "Cycle panes")
@@ -409,16 +622,17 @@ local function setup_autocmds(ctx)
     group = ctx.augroup,
     buffer = ctx.list_buf,
     callback = function()
-      local row = vim.api.nvim_win_get_cursor(ctx.list_win)[1]
+      local line = vim.api.nvim_win_get_cursor(ctx.list_win)[1]
+      local idx = line - (ctx.list_offset or 1)
       ctx.sel_gen = (ctx.sel_gen or 0) + 1
       local gen = ctx.sel_gen
       vim.defer_fn(function()
         if gen ~= ctx.sel_gen then return end
         if not layout.valid(VIEW) then return end
-        select_revision(ctx, row)
+        select_revision(ctx, idx)
       end, 100)
-      if config.get().log.auto_load and ctx.revisions[row] then
-        if row >= #ctx.revisions - 1 then load_page(ctx, true) end
+      if config.get().log.auto_load and idx >= 1 and ctx.revisions[idx] then
+        if idx >= #ctx.revisions - 1 then load_more(ctx) end
       end
     end,
   })
@@ -444,7 +658,7 @@ local function setup_autocmds(ctx)
 end
 
 local function create_view(ctx)
-  ctx.list_buf = render.scratch "log-list"
+  ctx.list_buf = render.scratch("log-list", { filetype = "svnlog" })
   ctx.list_win = vim.api.nvim_get_current_win()
   vim.api.nvim_win_set_buf(ctx.list_win, ctx.list_buf)
   render.set_win_opts(ctx.list_win)
@@ -453,7 +667,7 @@ local function create_view(ctx)
   if ctx.combined then
     vim.cmd "split"
     ctx.details_win = vim.api.nvim_get_current_win()
-    ctx.details_buf = render.scratch "log-combined"
+    ctx.details_buf = render.scratch("log-combined", { filetype = "svnlogdetail" })
     vim.api.nvim_win_set_buf(ctx.details_win, ctx.details_buf)
     render.set_win_opts(ctx.details_win)
     vim.api.nvim_set_option_value("wrap", true, { win = ctx.details_win })
@@ -461,13 +675,13 @@ local function create_view(ctx)
   else
     vim.cmd "vsplit"
     ctx.details_win = vim.api.nvim_get_current_win()
-    ctx.details_buf = render.scratch "log-details"
+    ctx.details_buf = render.scratch("log-details", { filetype = "svnlogdetail" })
     vim.api.nvim_win_set_buf(ctx.details_win, ctx.details_buf)
     render.set_win_opts(ctx.details_win)
     vim.api.nvim_set_option_value("wrap", true, { win = ctx.details_win })
     vim.cmd "split"
     ctx.diff_win = vim.api.nvim_get_current_win()
-    ctx.diff_buf = render.scratch("log-diff", { readonly = true, filetype = "diff" })
+    ctx.diff_buf = render.scratch("log-diff", { readonly = true, filetype = "svndiff", syntax = "diff" })
     vim.api.nvim_win_set_buf(ctx.diff_win, ctx.diff_buf)
     render.set_win_opts(ctx.diff_win)
     vim.api.nvim_win_set_width(ctx.list_win, config.get().ui.sidebar_width)
@@ -494,6 +708,7 @@ function M.open(session, opts)
     pinned_rev = opts.revision,
     revisions = {},
     diff_cache = {},
+    search_highlights = {},
     gen = 0,
     diff_gen = 0,
     sel_gen = 0,

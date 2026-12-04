@@ -21,7 +21,7 @@ function M.show(res, hint)
     table.insert(lines, "stdout:")
     for _, l in ipairs(render.split_lines(res.stdout)) do table.insert(lines, l) end
   end
-  local buf = render.scratch("error", { readonly = true })
+  local buf = render.scratch("error", { readonly = true, filetype = "svnerror" })
   render.set_buffer(buf, render.build_lines(lines))
   vim.cmd "botright split"
   local win = vim.api.nvim_get_current_win()

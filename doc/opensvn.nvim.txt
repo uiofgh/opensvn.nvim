@@ -159,12 +159,21 @@ becomes a single combined detail pane.
   <Tab>       cycle panes
   <CR>        focus details (from the revision list)
   t           toggle file <-> working-copy scope (when opened from a file)
-  l           load older revisions
+  /           search the history (glob syntax, case-insensitive)
+  c           clear the search and reload
+  l           search older history / load older revisions
   R           reverse-merge the selected revision into the working copy
   gf          reverse-merge the selected file from that revision only
   y           yank the revision
-  r           reload
+  r           reload (keeps an active search)
   ? / q       help / close
+
+Search runs server-side with `svn log --search`: it matches the author, date,
+commit message text and changed paths. Patterns use SVN glob syntax (`?`,
+`*`, `[abc]`) and are case-insensitive. Searches start at HEAD in revision
+windows of `log.search_page_size` (default 500), automatically continue up to
+`log.search_max_windows` (default 5) while nothing matches, and `l` searches
+further. Matches are highlighted in the list, details and diff.
 
 Reverse merges run `svn merge -c -REV URL@REV target` and leave the result as
 local modifications. They are never committed automatically. A mixed-revision
@@ -227,7 +236,7 @@ conflict can be marked resolved with `s` in the workbench (accept working).
     cli = { binary = "svn", non_interactive = true },
     ui = { sidebar_width = 36, min_split_width = 100, min_log_split_width = 120 },
     status = { show_unversioned = true, show_ignored = false, refresh_on_write = true, debounce_ms = 300 },
-    log = { page_size = 100, auto_load = true },
+    log = { page_size = 100, search_page_size = 500, search_max_windows = 5, auto_load = true },
     blame = { delay_ms = 150, max_width = 60, date_format = "%Y-%m-%d", excerpt_chars = 48, keymap = "gB" },
     encoding = { fallback = { "gb18030", "gbk" }, binary = "placeholder" },
     commit = { message_history_size = 50 },
@@ -250,6 +259,12 @@ placeholder. Commit messages are UTF-8. Locale variables are not overridden.
 Integration: opensvn.nvim does not register sign-column signs, so
 vim-signify or similar can stay enabled. SVN operations that write
 `.svn/wc.db` are covered by the user's FileWatcher suppression rules.
+
+If you use lualine's winbar, add the opensvn view filetypes to
+`disabled_filetypes.winbar` so the plugin's winbar (search/loading state) stays
+visible: svnworkbench, svnlog, svnlogdetail, svndiff, svncommit,
+svncommitmanifest, svnupdate, svnerror, svnhelp. The log list header also
+shows the search state independently of the winbar.
 
 Health: `:checkhealth svn` checks the svn binary, Neovim version, working-copy
 detection and iconv availability.

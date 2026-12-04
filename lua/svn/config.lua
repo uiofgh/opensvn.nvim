@@ -4,7 +4,7 @@ M.defaults = {
   cli = { binary = "svn", non_interactive = true },
   ui = { sidebar_width = 36, min_split_width = 100, min_log_split_width = 120 },
   status = { show_unversioned = true, show_ignored = false, refresh_on_write = true, debounce_ms = 300 },
-  log = { page_size = 100, auto_load = true },
+  log = { page_size = 100, search_page_size = 500, search_max_windows = 5, auto_load = true },
   blame = { delay_ms = 150, max_width = 60, date_format = "%Y-%m-%d", excerpt_chars = 48, keymap = "gB" },
   encoding = { fallback = { "gb18030", "gbk" }, binary = "placeholder" },
   commit = { message_history_size = 50 },

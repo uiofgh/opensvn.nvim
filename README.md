@@ -61,7 +61,7 @@ require("svn").setup {
   cli = { binary = "svn", non_interactive = true },
   ui = { sidebar_width = 36, min_split_width = 100, min_log_split_width = 120 },
   status = { show_unversioned = true, show_ignored = false, refresh_on_write = true, debounce_ms = 300 },
-  log = { page_size = 100, auto_load = true },
+  log = { page_size = 100, search_page_size = 500, search_max_windows = 5, auto_load = true },
   blame = { delay_ms = 150, max_width = 60, date_format = "%Y-%m-%d", excerpt_chars = 48, keymap = "gB" },
   encoding = { fallback = { "gb18030", "gbk" }, binary = "placeholder" },
   commit = { message_history_size = 50 },
@@ -119,12 +119,16 @@ Inside any TUI view, `?` opens that view's key help. `:SvnHelp` (no argument) op
 | `j` / `k` | Navigate revisions; details and diff follow |
 | `Tab` / `<S-Tab>` | Cycle panes |
 | `t` | Toggle file ↔ working-copy scope (when opened from a file) |
-| `l` | Load older revisions |
+| `/` | Search the history (glob syntax; matches author, date, message and changed paths) |
+| `c` | Clear the search and reload |
+| `l` | Search older history / load older revisions |
 | `R` | Reverse-merge the selected revision into the working copy |
 | `gf` | Reverse-merge the selected changed file from that revision |
 | `y` | Yank the revision |
-| `r` | Reload |
+| `r` | Reload (keeps an active search) |
 | `?` / `q` | Help / close |
+
+Search runs server-side with `svn log --search`, so it can find commits that are not loaded yet. It starts at HEAD and queries configurable revision windows (`log.search_page_size`, default 500); when nothing matches it automatically continues up to `log.search_max_windows` windows (default 5), and `l` searches further. Patterns use SVN glob syntax (`?`, `*`, `[abc]`), are case-insensitive, and match the author, date, commit message and changed paths. Matches are highlighted in the list, details and diff.
 
 Reverse merges leave local modifications for review; they are not committed automatically. On a mixed-revision working copy svn refuses to merge (`E195020`): update first.
 
@@ -161,6 +165,9 @@ Text conflicts open a merge tab:
 ## Integration notes
 
 - `vim-signify` (or any other sign provider) can stay enabled; opensvn.nvim does not register sign-column signs.
+- If you use **lualine's winbar**, add the opensvn view filetypes to `disabled_filetypes.winbar` so the plugin's own winbar (search state, loading, key hints) stays visible:
+  `svnworkbench`, `svnlog`, `svnlogdetail`, `svndiff`, `svncommit`, `svncommitmanifest`, `svnupdate`, `svnerror`, `svnhelp`.
+  Log search state is also shown in the list header, so search remains usable even if your winbar overrides the plugin's.
 - Operations that write `.svn/wc.db` (update, merge, revert, commit) are automatically covered by the FileWatcher suppression in `~/.config/nvim/lua/config/autocmds.lua`.
 - Status refreshes automatically after buffer writes inside the working copy (configurable).
 
