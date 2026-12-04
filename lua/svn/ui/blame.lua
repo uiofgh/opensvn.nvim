@@ -241,18 +241,6 @@ local function open_line_revision(buf, line)
   end)
 end
 
-local function ensure_keymap(st)
-  local key = config.get().blame.keymap
-  if key and key ~= "" then
-    vim.keymap.set("n", key, function() M.line_commit(st.buf) end, {
-      buffer = st.buf,
-      silent = true,
-      desc = "opensvn: open commit for the current line",
-    })
-    st.keymap = key
-  end
-end
-
 local function setup_autocmds(st)
   if st.autocmds then return end
   st.autocmds = vim.api.nvim_create_augroup("svn-blame-" .. st.buf, { clear = true })
@@ -277,7 +265,6 @@ local function setup_autocmds(st)
       st.failed = false
       if M.global_mode ~= "off" then
         st.mode = M.global_mode
-        ensure_keymap(st)
         fetch(st)
       end
     end,
@@ -322,7 +309,6 @@ local function apply_buffer(buf, mode, manual)
   st.opts = config.get().blame
   st.mode = mode
   st.manual = manual or false
-  ensure_keymap(st)
   if st.lines then
     if mode == "full" then
       if st.rendered_mode ~= "full" then render_full(st) end
@@ -359,8 +345,6 @@ local function ensure_entry_autocmd()
     callback = function()
       local buf = vim.api.nvim_get_current_buf()
       if not M.eligible(buf) then return end
-      local st = state_for(buf)
-      ensure_keymap(st)
       if M.global_mode ~= "off" then
         apply_buffer(buf, M.global_mode, false)
       end
@@ -369,12 +353,12 @@ local function ensure_entry_autocmd()
 end
 
 function M.install()
-  local key = config.get().blame.keymap
-  if not key or key == "" then return end
   ensure_entry_autocmd()
-  for _, buf in ipairs(vim.api.nvim_list_bufs()) do
-    if vim.api.nvim_buf_is_loaded(buf) and M.eligible(buf) then
-      ensure_keymap(state_for(buf))
+  if M.global_mode ~= "off" then
+    for _, buf in ipairs(vim.api.nvim_list_bufs()) do
+      if vim.api.nvim_buf_is_loaded(buf) and M.eligible(buf) then
+        apply_buffer(buf, M.global_mode, false)
+      end
     end
   end
 end

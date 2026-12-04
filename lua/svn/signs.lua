@@ -140,8 +140,6 @@ local KIND_SUFFIX = {
   changedelete = "ChangeDelete",
 }
 
-local install_keymaps
-
 local function resolve_buf(buf)
   if not buf or buf == 0 then return vim.api.nvim_get_current_buf() end
   return buf
@@ -295,7 +293,6 @@ function M.attach(buf)
     on_reload = function() load_base(st) end,
     on_detach = function() M.detach(buf) end,
   })
-  if config.get().keymaps.signs then install_keymaps(st) end
   load_base(st)
 end
 
@@ -457,16 +454,6 @@ function M.nav_hunk(buf, dir, count)  buf = resolve_buf(buf)
   end
   pcall(vim.api.nvim_win_set_cursor, win, { cursor, 0 })
   vim.api.nvim_win_call(win, function() vim.cmd "normal! zz" end)
-end
-
-function install_keymaps(st)
-  local buf = st.buf
-  local function opts(desc) return { buffer = buf, silent = true, desc = desc } end
-  vim.keymap.set("n", "]c", function() M.nav_hunk(buf, 1, vim.v.count1) end, opts "opensvn: next SVN hunk")
-  vim.keymap.set("n", "[c", function() M.nav_hunk(buf, -1, vim.v.count1) end, opts "opensvn: previous SVN hunk")
-  vim.keymap.set("n", "<leader>gp", function() M.preview_hunk(buf) end, opts "opensvn: preview SVN hunk")
-  vim.keymap.set("n", "<leader>gr", function() M.reset_hunk(buf) end, opts "opensvn: reset SVN hunk")
-  vim.keymap.set("n", "<leader>gR", function() M.reset_buffer(buf) end, opts "opensvn: reset buffer to BASE")
 end
 
 local function cursor_line(buf)

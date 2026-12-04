@@ -48,7 +48,7 @@ describe("blame.format", function()
 end)
 
 describe("blame failure handling", function()
-  it("disables annotations on failure but keeps the line-commit keymap", function()
+  it("disables annotations on failure without installing file-buffer keymaps", function()
     local dir = vim.fn.tempname()
     vim.fn.mkdir(dir .. "/.svn", "p")
     local file = dir .. "/a.txt"
@@ -68,7 +68,9 @@ describe("blame failure handling", function()
     local st = blame.state(buf)
     assert.is_true(st.failed)
     assert.are.equal("off", st.mode)
-    assert.are.equal("gB", st.keymap)
+    assert.is_nil(st.keymap)
+    vim.api.nvim_set_current_buf(buf)
+    assert.are.equal("", vim.fn.maparg("gB", "n"))
 
     if blame.global_mode == "current" then
       blame.cycle(buf)

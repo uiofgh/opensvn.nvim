@@ -53,7 +53,7 @@ Local development checkout:
 }
 ```
 
-No global keymaps are created by default. All view keymaps are buffer-local.
+No keymaps are installed in your file buffers. Only opensvn's own TUI views (workbench, log, commit, conflict, help) define buffer-local keys. Map the `<Plug>` mappings or call the public API from your config — see [Suggested mappings](#suggested-mappings).
 
 ## Configuration
 
@@ -65,7 +65,7 @@ require("svn").setup {
   ui = { sidebar_width = 36, log_list_ratio = 0.5, min_split_width = 100, min_log_split_width = 120 },
   status = { show_unversioned = true, show_ignored = false, refresh_on_write = true, debounce_ms = 300 },
   log = { page_size = 100, search_page_size = 500, search_max_windows = 5, auto_load = true },
-  blame = { delay_ms = 150, max_width = 60, date_format = "%Y-%m-%d", excerpt_chars = 48, keymap = "gB" },
+  blame = { delay_ms = 150, max_width = 60, date_format = "%Y-%m-%d", excerpt_chars = 48 },
   signs = {
     enable = true,
     delay_ms = 150,
@@ -78,7 +78,7 @@ require("svn").setup {
   encoding = { fallback = { "gb18030", "gbk" }, binary = "placeholder" },
   commit = { message_history_size = 50 },
   update = { accept = "postpone", keep_output = false },
-  keymaps = { workbench = true, log = true, blame = true, commit = true, signs = true },
+  keymaps = { workbench = true, log = true, commit = true },
   highlights = {},
 }
 ```
@@ -173,10 +173,10 @@ Reverse merges leave local modifications for review; they are not committed auto
 ## Blame
 
 - `:SvnBlame` cycles off → current line → whole file **globally**: once enabled, entering any file buffer inside an SVN working copy applies the active mode automatically. Buffers outside a working copy are skipped silently.
-- **Open the commit of a specific line**: put the cursor on the line and press `gB` in any SVN file buffer. This works even when blame annotations are off — the plugin fetches that line's blame on demand and opens the revision in the log view. `:SvnLineCommit` is the same action as a command. When annotations are enabled, the cached blame data is used.
+- **Open the commit of a specific line**: `:SvnLineCommit` (or map `<Plug>(svn-line-commit)`) works even when blame annotations are off — the plugin fetches that line's blame on demand and opens the revision in the log view. When annotations are enabled, the cached blame data is used.
 - Annotations show `author · date · revision · log excerpt`.
 - Uncommitted lines show `Uncommitted · local change`.
-- `gB` is configurable via `blame.keymap` (set to `nil`/`""` to disable); `:SvnLineCommit` remains available.
+- No keymap is installed for this; wire `<Plug>(svn-line-commit)` in your config (see Suggested mappings).
 
 ## Signs
 
@@ -192,18 +192,36 @@ Versioned files inside a working copy get gitsigns-style line signs:
 
 BASE content is fetched once with `svn cat -r BASE` (keywords/eol-style translated, matching the checkout) and cached; typing recomputes hunks locally with `vim.diff`. BASE is re-fetched on focus, after plugin mutations (update/commit/revert/merge/resolve/add/rm) and via `:SvnSignsRefresh`.
 
-| Key (buffer-local) | Action |
+| Mapping (suggested, not set) | Action |
 |---|---|
 | `]c` / `[c` | next / previous hunk (count supported, wraps) |
 | `<leader>gp` | preview the hunk under the cursor |
 | `<leader>gr` | reset the hunk under the cursor |
 | `<leader>gR` | reset the whole buffer to BASE |
 
+The plugin does not install these; map the `<Plug>`s below or call `require("svn").nav_hunk/preview_hunk/reset_hunk/reset_buffer` from your own buffer-local mappings.
+
 `<leader>gr` / `<leader>gR` reset is a buffer edit: save to apply, `u` to undo. SVN has no staging area, so there is no stage/unstage equivalent; use the workbench `R` for a real `svn revert`.
 
 `numhl` / `linehl` are off by default: `:SvnSigns numhl on`, `:SvnSigns linehl on`.
 
-Unversioned files, binary content and buffers over `signs.max_file_length` never show signs; `:SvnSignsRefresh` notifies the reason. For GBK files configure `fileencodings` to include `gbk` so the buffer and BASE compare as UTF-8.
+Unversioned files, binary content and buffers over `signs.max_file_length` never show signs; `:SvnSignsRefresh` notifies the reason. BASE is decoded with the buffer's `fileencoding` (raw bytes when unset), so GBK/CRLF/keyword files round-trip safely.
+
+## Suggested mappings
+
+```lua
+vim.keymap.set("n", "gB", "<Plug>(svn-line-commit)", { desc = "SVN commit for current line" })
+-- Only act in SVN working copies; do nothing elsewhere (gitsigns keeps ]c/[c in git repos).
+local function svn(buf, fn)
+  local ok, b = pcall(require, "svn.buffer")
+  if ok and b.eligible(buf) then fn(require "svn.signs", buf) end
+end
+vim.keymap.set("n", "]c", function() svn(0, function(s, b) s.nav_hunk(b, 1, vim.v.count1) end) end, { desc = "SVN next hunk" })
+vim.keymap.set("n", "[c", function() svn(0, function(s, b) s.nav_hunk(b, -1, vim.v.count1) end) end, { desc = "SVN previous hunk" })
+vim.keymap.set("n", "<leader>gp", function() svn(0, function(s, b) s.preview_hunk(b) end) end, { desc = "SVN preview hunk" })
+vim.keymap.set("n", "<leader>gr", function() svn(0, function(s, b) s.reset_hunk(b) end) end, { desc = "SVN reset hunk" })
+vim.keymap.set("n", "<leader>gR", function() svn(0, function(s, b) s.reset_buffer(b) end) end, { desc = "SVN reset buffer to BASE" })
+```
 
 ## Conflicts
 
@@ -221,6 +239,7 @@ Text conflicts open a merge tab:
 ## Integration notes
 
 - SVN line signs are built in. Git repositories are left to gitsigns.nvim; the two providers attach to different working-copy types.
+- opensvn.nvim never maps keys in your file buffers; only its own TUI views are mapped. Wire `<Plug>`s or the public API in your configuration.
 - If you use **lualine's winbar**, add the opensvn view filetypes to `disabled_filetypes.winbar` so the plugin's own winbar (search state, loading, key hints) stays visible:
   `svnworkbench`, `svnlog`, `svnlogdetail`, `svndiff`, `svncommit`, `svncommitmanifest`, `svnupdate`, `svnerror`, `svnhelp`.
   Log search state is also shown in the list header, so search remains usable even if your winbar overrides the plugin's.

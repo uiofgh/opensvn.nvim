@@ -71,7 +71,8 @@ Local development:
   }
 <
 
-No global keymaps are created by default. View keymaps are buffer-local.
+No keymaps are installed in file buffers. Only opensvn's own TUI views define
+buffer-local keys; map <Plug>s or the public API from your configuration.
 
 ==============================================================================
 4. COMMANDS                                                 *opensvn-commands*
@@ -96,8 +97,8 @@ No global keymaps are created by default. View keymaps are buffer-local.
                                                            *:SvnLineCommit*
 :SvnLineCommit          Open the commit record of the line under the cursor.
                         Works without enabling blame: the line's blame is
-                        fetched on demand. Equivalent to the default `gB`
-                        mapping in SVN file buffers.
+                        fetched on demand. Map <Plug>(svn-line-commit) if you
+                        want a key; no keymap is installed automatically.
 
                                                                 *:SvnUpdate*
 :SvnUpdate              Update the working copy to HEAD with `--accept
@@ -243,15 +244,14 @@ active mode automatically. Buffers outside a working copy are skipped
 silently. Annotations show `author · date · revision · log excerpt`;
 uncommitted lines show `Uncommitted · local change`.
 
-To open the commit of a specific line, put the cursor on it and press `gB` in
-any SVN file buffer. This works even when annotations are off: the plugin
+To open the commit of a specific line, run `:SvnLineCommit` or map
+<Plug>(svn-line-commit). This works even when annotations are off: the plugin
 fetches the line's blame on demand and opens the revision in the log view
-(using cached data when annotations are enabled). `:SvnLineCommit` is the
-command form; `gB` is configurable through `blame.keymap` (set to nil/empty to
-disable).
+(using cached data when annotations are enabled).
 
-`gB` (configurable) opens the blamed revision in the log view. Buffer writes
-invalidate the cache and refetch when blame is active.
+opensvn.nvim never maps keys in file buffers; only its own TUI views are
+mapped. Suggested signs mappings are listed in |opensvn-signs-keys|. Buffer
+writes invalidate the blame cache and refetch when blame is active.
 
 ==============================================================================
 9. SIGNS                                                      *opensvn-signs*
@@ -263,10 +263,17 @@ BASE is re-fetched on FocusGained, after plugin mutations and via
 :SvnSignsRefresh.
 
                                                           *opensvn-signs-keys*
+Nothing is mapped automatically in file buffers. Suggested mappings:
+
   ]c / [c        next / previous hunk (supports count, wraps around)
   <leader>gp     preview the current hunk in a floating diff window
   <leader>gr     reset the current hunk (buffer edit, undo with u)
   <leader>gR     reset the whole buffer to BASE (buffer edit)
+
+Use <Plug>(svn-hunk-next), <Plug>(svn-hunk-prev), <Plug>(svn-hunk-preview),
+<Plug>(svn-hunk-reset), <Plug>(svn-buffer-reset) and <Plug>(svn-signs-toggle),
+or the API: require("svn").nav_hunk(dir, count), preview_hunk(buf),
+reset_hunk(buf), reset_buffer(buf), toggle_signs(buf).
 
   :SvnSigns [signs|numhl|linehl] [on|off|toggle]   layer toggles
   :SvnSignsRefresh                                  re-fetch BASE and redraw
@@ -274,6 +281,8 @@ BASE is re-fetched on FocusGained, after plugin mutations and via
 signs.numhl and signs.linehl default to false. No staging area exists in
 SVN: reset edits the buffer only; use the workbench R for svn revert.
 Unversioned, binary and buffers over signs.max_file_length are skipped.
+BASE is decoded with the buffer's 'fileencoding' (raw bytes when unset), so
+GBK/CRLF/keyword files round-trip safely.
 
 ==============================================================================
 10. CONFLICTS                                              *opensvn-conflict*
@@ -304,7 +313,7 @@ conflict can be marked resolved with `s` in the workbench (accept working).
     ui = { sidebar_width = 36, log_list_ratio = 0.5, min_split_width = 100, min_log_split_width = 120 },
     status = { show_unversioned = true, show_ignored = false, refresh_on_write = true, debounce_ms = 300 },
     log = { page_size = 100, search_page_size = 500, search_max_windows = 5, auto_load = true },
-    blame = { delay_ms = 150, max_width = 60, date_format = "%Y-%m-%d", excerpt_chars = 48, keymap = "gB" },
+    blame = { delay_ms = 150, max_width = 60, date_format = "%Y-%m-%d", excerpt_chars = 48 },
     signs = {
       enable = true,
       delay_ms = 150,
@@ -317,7 +326,7 @@ conflict can be marked resolved with `s` in the workbench (accept working).
     encoding = { fallback = { "gb18030", "gbk" }, binary = "placeholder" },
     commit = { message_history_size = 50 },
     update = { accept = "postpone", keep_output = false },
-    keymaps = { workbench = true, log = true, blame = true, commit = true, signs = true },
+    keymaps = { workbench = true, log = true, commit = true },
     highlights = {},
   }
 <

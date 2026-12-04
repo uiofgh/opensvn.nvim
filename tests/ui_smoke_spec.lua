@@ -211,23 +211,19 @@ describe("ui smoke", function()
     assert.is_true(off)
   end)
 
-  it("opens the current line's commit with gB without blame annotations", function()
+  it("opens the current line's commit without built-in keymaps", function()
     require("svn").ensure_setup()
     vim.cmd("edit " .. vim.fn.fnameescape(env.wc .. "/a.txt"))
     vim.api.nvim_win_set_cursor(0, { 1, 0 })
     local buf = vim.api.nvim_get_current_buf()
     local blame = require "svn.ui.blame"
     assert.are.equal("off", blame.global_mode)
-    require("svn.ui.blame").install()
-    local invoked = false
-    for _, m in ipairs(vim.api.nvim_buf_get_keymap(buf, "n")) do
-      if m.lhs == "gB" and m.callback then
-        m.callback()
-        invoked = true
-        break
-      end
-    end
-    assert.is_true(invoked)
+    blame.install()
+    assert.are.equal("", vim.fn.maparg("gB", "n"))
+    local keys = {}
+    for _, m in ipairs(vim.api.nvim_buf_get_keymap(buf, "n")) do keys[m.lhs] = true end
+    assert.is_nil(keys["gB"])
+    blame.line_commit(buf)
     local opened = helpers.wait_for(function()
       local v = layout.valid "log"
       return v and v.ctx and v.ctx.pinned_rev == 1
