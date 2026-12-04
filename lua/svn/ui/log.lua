@@ -29,9 +29,9 @@ local function fmt_date(iso)
 end
 
 ---Build revision rows, highlight marks and cursor line mappings.
----When `base_rev` is not among the loaded revisions, a non-selectable
----"── base rN ──" marker line is inserted at the remote/local boundary so
----the working copy's current revision is always visible.
+---The row representing the working copy base is inferred from revisions:
+---the exact base revision when loaded, otherwise the newest loaded revision
+---at or below it (the latest change already contained in the working copy).
 ---@return string[] rows
 ---@return table[] marks 1-based body line -> highlight group
 ---@return table<integer, integer> line_to_rev body line -> revision index
@@ -40,42 +40,36 @@ function M.build_rows(revisions, width, base_rev)
   local rows, marks = {}, {}
   local line_to_rev, rev_to_line = {}, {}
   local base_ok = base_rev and base_rev > 0
-  local base_present, remote_count = false, 0
+  local base_line = nil
   if base_ok then
-    for _, r in ipairs(revisions) do
-      if r.revision == base_rev then base_present = true end
-      if r.revision > base_rev then remote_count = remote_count + 1 end
-    end
-  end
-  local insert_at = (base_ok and not base_present) and (remote_count + 1) or nil
-  local line = 0
-  local function push(text, rev_idx, hl)
-    line = line + 1
-    rows[line] = text
-    if rev_idx then
-      line_to_rev[line] = rev_idx
-      rev_to_line[rev_idx] = line
-    end
-    if hl then marks[#marks + 1] = { line = line, group = hl } end
-  end
-  for i, r in ipairs(revisions) do
-    if insert_at and i == insert_at then
-      push(("── base r%d ──"):format(base_rev), nil, "SvnLogBase")
-    end
-    local msg = (r.message or ""):gsub("%s+", " ")
-    local row = ("r%-6d %-10s %s  %s"):format(r.revision, (r.author or "?"):sub(1, 10), fmt_date(r.date), msg)
-    local hl
-    if base_ok then
+    for i, r in ipairs(revisions) do
       if r.revision == base_rev then
-        hl = "SvnLogBase"
-      elseif r.revision > base_rev then
-        hl = "SvnLogRemote"
+        base_line = i
+        break
       end
     end
-    push(render.truncate_middle(row, width), i, hl)
+    if not base_line then
+      for i, r in ipairs(revisions) do
+        if r.revision < base_rev then
+          base_line = i
+          break
+        end
+      end
+    end
   end
-  if insert_at and insert_at > #revisions then
-    push(("── base r%d ──"):format(base_rev), nil, "SvnLogBase")
+  for i, r in ipairs(revisions) do
+    local msg = (r.message or ""):gsub("%s+", " ")
+    local row = ("r%-6d %-10s %s  %s"):format(r.revision, (r.author or "?"):sub(1, 10), fmt_date(r.date), msg)
+    rows[i] = render.truncate_middle(row, width)
+    line_to_rev[i] = i
+    rev_to_line[i] = i
+    if base_ok then
+      if i == base_line then
+        marks[#marks + 1] = { line = i, group = "SvnLogBase" }
+      elseif r.revision > base_rev then
+        marks[#marks + 1] = { line = i, group = "SvnLogRemote" }
+      end
+    end
   end
   return rows, marks, line_to_rev, rev_to_line
 end
