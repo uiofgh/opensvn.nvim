@@ -1,4 +1,55 @@
 local logview = require "svn.ui.log"
+local helpers = require "tests.helpers"
+local session = require "svn.session"
+local layout = require "svn.ui.layout"
+
+describe("log_view remote history", function()
+  if not helpers.has_svn() then
+    pending "svn/svnadmin not available"
+    return
+  end
+
+  after_each(function()
+    if layout.valid "log" then layout.close_view "log" end
+    vim.cmd "silent! tabonly"
+    vim.cmd "silent! only"
+  end)
+
+  it("shows commits newer than the working copy base in WC and file scopes", function()
+    local env = helpers.create_repo()
+    vim.fn.writefile({ "a" }, env.wc .. "/a.txt")
+    helpers.sh({ "svn", "add", "a.txt" }, { cwd = env.wc })
+    helpers.sh({ "svn", "commit", "-q", "-m", "r1" }, { cwd = env.wc })
+    helpers.sh({ "svn", "update", "-q" }, { cwd = env.wc })
+
+    local wc2 = env.dir .. "/wc2"
+    helpers.sh({ "svn", "checkout", "-q", env.url, wc2 })
+    vim.fn.writefile({ "remote" }, wc2 .. "/a.txt")
+    helpers.sh({ "svn", "commit", "-q", "-m", "r2 remote" }, { cwd = wc2 })
+
+    local done, sess = false, nil
+    session.open(env.wc, function(err, s)
+      assert.is_nil(err)
+      sess = s
+      done = true
+    end)
+    assert.is_true(helpers.wait_for(function() return done end))
+    assert.are.equal(1, sess.revision)
+
+    logview.open(sess, { scope = "wc" })
+    local view = layout.valid "log"
+    assert.is_truthy(view)
+    assert.is_true(helpers.wait_for(function() return view.ctx and #view.ctx.revisions > 0 end))
+    assert.are.equal(2, view.ctx.revisions[1].revision)
+
+    layout.close_view "log"
+    logview.open(sess, { scope = "file", file_path = env.wc .. "/a.txt" })
+    view = layout.valid "log"
+    assert.is_truthy(view)
+    assert.is_true(helpers.wait_for(function() return view.ctx and #view.ctx.revisions > 0 end))
+    assert.are.equal(2, view.ctx.revisions[1].revision)
+  end)
+end)
 
 describe("log_view", function()
   it("formats revision rows with truncation", function()

@@ -158,6 +158,8 @@ Log scopes:
 
 Search runs server-side with `svn log --search`, so it can find commits that are not loaded yet. It starts at HEAD and queries configurable revision windows (`log.search_page_size`, default 500); when nothing matches it automatically continues up to `log.search_max_windows` windows (default 5), and `l` searches further. Patterns use SVN glob syntax (`?`, `*`, `[abc]`), are case-insensitive, and match the author, date, commit message and changed paths. Matches are highlighted in the list, details and diff.
 
+History is queried from the repository URL from HEAD: the first page includes commits newer than your working copy's base revision, and the winbar shows the loaded range (`r<newest>..r<oldest>`). After someone commits remotely, press `r` to reload. File/directory scopes only list revisions that touched that path; use `L` in the workbench or `:SvnLog --repo` for whole-working-copy history.
+
 Reverse merges leave local modifications for review; they are not committed automatically. On a mixed-revision working copy svn refuses to merge (`E195020`): update first.
 
 ## Commit flow

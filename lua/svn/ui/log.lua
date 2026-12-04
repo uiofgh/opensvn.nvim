@@ -111,7 +111,13 @@ local function update_winbar(ctx)
   end
   local busy = ctx.session.busy and " · busy…" or ""
   local loading = ctx.loading and (ctx.search_query and " · searching…" or " · loading…") or ""
-  render.winbar(ctx.list_win, ("SVN log · %s%s%s%s · ? help"):format(scope, search, loading, busy))
+  local range = ""
+  if not ctx.loading and ctx.revisions[1] then
+    local top = ctx.revisions[1].revision
+    local bottom = ctx.revisions[#ctx.revisions].revision
+    range = top == bottom and (" · r" .. top) or (" · r" .. top .. ".." .. bottom)
+  end
+  render.winbar(ctx.list_win, ("SVN log · %s%s%s%s%s · ? help"):format(scope, range, search, loading, busy))
   if ctx.details_win and vim.api.nvim_win_is_valid(ctx.details_win) then
     render.winbar(ctx.details_win, "commit details · ? help")
   end
@@ -287,6 +293,12 @@ local function load_page(ctx, append)
   elseif ctx.pinned_rev then
     table.insert(args, "-r")
     table.insert(args, ctx.pinned_rev .. ":1")
+  else
+    -- Query the repository HEAD explicitly so a stale working copy never
+    -- limits the history: svn log on a WC path stops at BASE, on a URL it
+    -- walks from HEAD; make the latter unambiguous.
+    table.insert(args, "-r")
+    table.insert(args, "HEAD:1")
   end
   table.insert(args, "--")
   table.insert(args, ctx.target_url)
