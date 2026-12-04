@@ -28,7 +28,7 @@ local help = {
     "R        reverse-merge revision   gf      reverse-merge selected file",
     "y        yank revision            ?       help",
     "q        close",
-    "Rows: inferred base row vs newer remote commits are color-coded.",
+    "Rows: ↑ newer than base · ● inferred base row; both color-coded.",
     "Search uses svn glob syntax (? * [abc]) over author/date/message/path.",
   },
   commit = {
@@ -107,7 +107,7 @@ local help = {
     "  R        reverse-merge revision  gf       reverse-merge selected file",
     "  y        yank revision           ?        help",
     "  q        close",
-    "  Rows: base revision vs newer remote commits are color-coded.",
+    "  Rows: ↑ newer than base · ● inferred base row; both color-coded.",
     "  Search: svn glob syntax (? * [abc]), case-insensitive; matches author,",
     "  date, message text and changed paths; searches older windows on demand.",
     "",

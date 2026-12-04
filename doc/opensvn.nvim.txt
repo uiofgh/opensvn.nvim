@@ -214,12 +214,13 @@ file/directory path.
   r           reload (keeps an active search)
   ? / q       help / close
 
-Rows are color-coded: `SvnLogRemote` (linked to `DiffAdd`) marks revisions
-newer than the working copy base. The base row is inferred from the loaded
-revisions: the exact base revision when present, otherwise the newest loaded
-revision at or below it (the latest change already contained in the working
-copy) uses `SvnLogBase` (linked to `Visual`). The winbar shows the loaded
-range and `base r<N>`.
+Rows are marked so the distinction stays visible on muted colorschemes: `↑`
+prefixes revisions newer than the working copy base (`SvnLogRemote`); `●`
+marks the inferred base row (`SvnLogBase`) -- the exact base revision when
+loaded, otherwise the newest loaded revision at or below it. Both groups are
+derived from the colorscheme's diff colors with a bright bold foreground and
+can be overridden through 'highlights'. The winbar shows the loaded range and
+`base r<N>`.
 
 Search runs server-side with `svn log --search`: it matches the author, date,
 commit message text and changed paths. Patterns use SVN glob syntax (`?`,

@@ -146,7 +146,7 @@ describe("log_view", function()
   it("formats revision rows with truncation", function()
     local rows = logview.build_rows({
       { revision = 12, author = "u", date = "2026-12-01T10:20:00Z", message = "fix: a very long message that should be truncated somewhere" },
-    }, 60)
+    }, 90)
     assert.is_truthy(rows[1]:find("r12", 1, true))
     assert.is_truthy(rows[1]:find("u", 1, true))
     assert.is_truthy(rows[1]:find("2026-12-01", 1, true))
@@ -181,6 +181,8 @@ describe("log_view", function()
       { line = 2, group = "SvnLogRemote" },
       { line = 3, group = "SvnLogBase" },
     }, marks)
+    assert.are.equal("↑", vim.fn.strcharpart(rows[1], 0, 1))
+    assert.are.equal("●", vim.fn.strcharpart(rows[3], 0, 1))
     assert.are.equal(3, line_to_rev[3])
     assert.are.equal(3, rev_to_line[3])
   end)
@@ -192,6 +194,7 @@ describe("log_view", function()
     }, 80, 6)
     assert.are.equal(2, #rows)
     assert.are.same({ { line = 1, group = "SvnLogBase" } }, marks)
+    assert.are.equal("●", vim.fn.strcharpart(rows[1], 0, 1))
   end)
 
   it("builds detail lines with message and paths", function()

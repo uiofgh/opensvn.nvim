@@ -58,18 +58,20 @@ function M.build_rows(revisions, width, base_rev)
     end
   end
   for i, r in ipairs(revisions) do
+    local hl, prefix = nil, " "
+    if base_ok then
+      if i == base_line then
+        hl, prefix = "SvnLogBase", "●"
+      elseif r.revision > base_rev then
+        hl, prefix = "SvnLogRemote", "↑"
+      end
+    end
     local msg = (r.message or ""):gsub("%s+", " ")
-    local row = ("r%-6d %-10s %s  %s"):format(r.revision, (r.author or "?"):sub(1, 10), fmt_date(r.date), msg)
+    local row = ("%s r%-6d %-10s %s  %s"):format(prefix, r.revision, (r.author or "?"):sub(1, 10), fmt_date(r.date), msg)
     rows[i] = render.truncate_middle(row, width)
     line_to_rev[i] = i
     rev_to_line[i] = i
-    if base_ok then
-      if i == base_line then
-        marks[#marks + 1] = { line = i, group = "SvnLogBase" }
-      elseif r.revision > base_rev then
-        marks[#marks + 1] = { line = i, group = "SvnLogRemote" }
-      end
-    end
+    if hl then marks[#marks + 1] = { line = i, group = hl } end
   end
   return rows, marks, line_to_rev, rev_to_line
 end
