@@ -96,14 +96,15 @@ function M.glob_to_vim(glob)
   return "\\c" .. table.concat(out)
 end
 
+function M.scope_label(ctx)
+  if ctx.scope == "wc" then return "WC" end
+  local kind = ctx.path_kind == "dir" and "dir" or "file"
+  return kind .. " " .. vim.fn.fnamemodify(ctx.file_path or "?", ":t")
+end
+
 local function update_winbar(ctx)
   if not vim.api.nvim_win_is_valid(ctx.list_win) then return end
-  local scope
-  if ctx.scope == "file" then
-    scope = "file " .. render.truncate_middle(ctx.file_path or "?", 40)
-  else
-    scope = "WC"
-  end
+  local scope = M.scope_label(ctx)
   local search = ""
   if ctx.search_query then
     search = (" · search:%s · %d matches"):format(render.truncate_middle(ctx.search_query, 30), #ctx.revisions)
@@ -145,12 +146,7 @@ local function apply_search_highlights(ctx)
 end
 
 local function list_header(ctx)
-  local scope
-  if ctx.scope == "file" then
-    scope = "file " .. vim.fn.fnamemodify(ctx.file_path or "?", ":t")
-  else
-    scope = "WC"
-  end
+  local scope = M.scope_label(ctx)
   local search = ""
   if ctx.search_query then
     search = (" · /%s · %d matches"):format(ctx.search_query, #ctx.revisions)
@@ -471,7 +467,7 @@ local function resolve_file_url(ctx, cb)
   end
   actions.file_url(ctx.session, ctx.file_path, function(res)
     if res.code ~= 0 or not res.url or res.url == "" then
-      vim.notify("Not a versioned file: " .. ctx.file_path, vim.log.levels.ERROR, { title = "opensvn" })
+      vim.notify("Not a versioned path: " .. ctx.file_path, vim.log.levels.ERROR, { title = "opensvn" })
       cb(nil)
       return
     end
@@ -499,7 +495,7 @@ local function toggle_scope(ctx)
     return
   end
   ctx.scope = ctx.scope == "file" and "wc" or "file"
-  vim.notify("Log scope: " .. ctx.scope, vim.log.levels.INFO, { title = "opensvn" })
+  vim.notify("Log scope: " .. M.scope_label(ctx), vim.log.levels.INFO, { title = "opensvn" })
   set_target(ctx, function() reload(ctx) end)
 end
 
@@ -708,10 +704,13 @@ function M.open(session, opts)
   require("svn").ensure_setup()
   opts = opts or {}
   if layout.valid(VIEW) then layout.close_view(VIEW) end
+  local stat = opts.file_path and vim.uv.fs_stat(opts.file_path)
+  local path_kind = (stat and stat.type == "directory") and "dir" or "file"
   local ctx = {
     session = session,
     scope = opts.scope or (opts.file_path and "file") or "wc",
     file_path = opts.file_path,
+    path_kind = path_kind,
     pinned_rev = opts.revision,
     revisions = {},
     diff_cache = {},

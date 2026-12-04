@@ -53,6 +53,17 @@ describe("ui smoke", function()
     assert.is_true(ok)
   end)
 
+  it("opens a directory-scoped log", function()
+    require("svn.ui.log").open(sess, { scope = "file", file_path = env.wc })
+    local view = layout.valid "log"
+    assert.is_truthy(view)
+    local ctx = view.ctx
+    assert.is_true(helpers.wait_for(function() return #ctx.revisions > 0 end))
+    assert.are.equal("dir", ctx.path_kind)
+    local header = vim.api.nvim_buf_get_lines(ctx.list_buf, 0, 1, false)[1]
+    assert.is_truthy(header:find("dir ", 1, true))
+  end)
+
   it("searches the log and clears the filter", function()
     vim.fn.writefile({ "parser fix" }, env.wc .. "/a.txt")
     helpers.sh({ "svn", "commit", "-q", "-m", "fix parser bug" }, { cwd = env.wc })

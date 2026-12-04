@@ -8,7 +8,7 @@ Requires Neovim ≥ 0.10 and the `svn` command-line client (≥ 1.8). No runtime
 
 - **Workbench** (`:Svn`): sectioned status (conflicts, modified, added, deleted, missing, unversioned), multi-select, per-entry diff preview, target commit, add/remove/revert.
 - **Commit tab**: read-only file manifest, multi-line message editor, recent-message history, targeted `svn commit` of the selected paths only.
-- **Log browser** (`:SvnLog`): file or working-copy history, paged loading. Wide layout: revision list (50%) and commit details/changed files share the top row; the selected file diff spans the full width below. Reverse-merge a whole revision or a single file from a revision.
+- **Log browser** (`:SvnLog`): file, directory, working-copy or external-working-copy history with paged loading. Wide layout: revision list (50%) and commit details/changed files share the top row; the selected file diff spans the full width below. Reverse-merge a whole revision or a single file from a revision.
 - **Blame** (`:SvnBlame`): cycle off → current line → whole file virtual text (author · date · revision · log excerpt); `gB` opens the blamed revision.
 - **Update** (`:SvnUpdate` or `u` in the workbench): streaming `svn update --accept postpone`, conflict surfacing, manual remote check.
 - **Conflicts**: native Neovim diff layout with LOCAL/BASE/REMOTE panes and an editable merged result; quick `mine-full` / `base` / `theirs-full` accepts; tree conflicts can be marked resolved.
@@ -33,7 +33,9 @@ With lazy.nvim from GitHub:
   cmd = { "Svn", "SvnLog", "SvnBlame", "SvnUpdate", "SvnRevert", "SvnResolve", "SvnCheckRemote" },
   keys = {
     { "<leader>gv", "<cmd>Svn<cr>", desc = "SVN workbench" },
-    { "<leader>gl", "<cmd>SvnLog<cr>", desc = "SVN log" },
+    { "<leader>gl", "<cmd>SvnLog<cr>", desc = "SVN log (file)" },
+    { "<leader>gL", "<cmd>SvnLog --repo<cr>", desc = "SVN log (WC/external root)" },
+    { "<leader>gD", "<cmd>SvnLogDir<cr>", desc = "SVN log (current directory)" },
     { "<leader>gb", "<cmd>SvnBlame<cr>", desc = "SVN blame cycle" },
     { "<leader>gu", "<cmd>SvnUpdate<cr>", desc = "SVN update" },
   },
@@ -78,7 +80,8 @@ Highlight groups (`SvnModified`, `SvnAdded`, `SvnConflict`, `SvnBlame`, `SvnDiff
 | Command | Description |
 |---|---|
 | `:Svn`, `:SvnStatus` | Open the status workbench for the current working copy |
-| `:SvnLog [path]` | Open the log view; current file when in a file buffer, otherwise the working copy. `:SvnLog --repo` forces working-copy scope |
+| `:SvnLog [path]` | Open the log view. From a file buffer the file scope is used; a directory path uses directory scope; otherwise the working-copy scope. `--dir` forces directory scope, `--repo` forces the working-copy root |
+| `:SvnLogDir [path]` | Directory-scoped log (defaults to the current file's directory, or the cwd) |
 | `:SvnBlame` | Cycle blame mode: off → current line → whole file |
 | `:SvnUpdate` | Update the working copy to HEAD (`--accept postpone`) with streaming output |
 | `:SvnRevert [paths…]` | Revert local changes (current file when no paths) with confirmation |
@@ -90,7 +93,7 @@ Highlight groups (`SvnModified`, `SvnAdded`, `SvnConflict`, `SvnBlame`, `SvnDiff
 
 Inside any TUI view, `?` opens that view's key help. `:SvnHelp` (no argument) opens the full reference, including commands, all view keymaps and blame.
 
-`<Plug>` mappings: `<Plug>(svn-workbench)`, `<Plug>(svn-log)`, `<Plug>(svn-blame-cycle)`, `<Plug>(svn-update)`, `<Plug>(svn-revert)`, `<Plug>(svn-resolve)`, `<Plug>(svn-check-remote)`, `<Plug>(svn-help)`.
+`<Plug>` mappings: `<Plug>(svn-workbench)`, `<Plug>(svn-log)`, `<Plug>(svn-log-repo)`, `<Plug>(svn-log-dir)`, `<Plug>(svn-blame-cycle)`, `<Plug>(svn-update)`, `<Plug>(svn-revert)`, `<Plug>(svn-resolve)`, `<Plug>(svn-check-remote)`, `<Plug>(svn-help)`.
 
 ## Workbench keys
 
@@ -116,11 +119,18 @@ Inside any TUI view, `?` opens that view's key help. `:SvnHelp` (no argument) op
 
 Wide layout: the revision list (default 50% width) and the commit details/changed-files pane share the top row; the diff window is a separate full-width pane below. Narrow terminals use a revision list above a combined detail pane.
 
+Log scopes:
+
+- `:SvnLog` from a file buffer → history of that file.
+- `:SvnLogDir` / `:SvnLog --dir` → history of the current file's directory (or a given directory).
+- `:SvnLog --repo` (or `L` in the workbench) → the working-copy root history.
+- Opened inside an `svn:externals` checkout, the working copy is the **external directory itself** (SVN reports it as its own WC root), so `--repo` gives that external's history and directory scope works within it.
+
 | Key | Action |
 |---|---|
 | `j` / `k` | Navigate revisions; details and diff follow |
 | `Tab` / `<S-Tab>` | Cycle panes |
-| `t` | Toggle file ↔ working-copy scope (when opened from a file) |
+| `t` | Toggle path ↔ working-copy scope (file or directory path) |
 | `/` | Search the history (glob syntax; matches author, date, message and changed paths) |
 | `c` | Clear the search and reload |
 | `l` | Search older history / load older revisions |

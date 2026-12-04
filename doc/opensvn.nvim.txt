@@ -79,9 +79,14 @@ No global keymaps are created by default. View keymaps are buffer-local.
 :SvnStatus              Alias for :Svn.
 
                                                                    *:SvnLog*
-:SvnLog [path]          Open the log view. From a file buffer the file scope is
-                        used; from a non-file buffer (or with `--repo`) the
-                        working-copy scope is used.
+:SvnLog [path]          Open the log view. A file path uses file scope; a
+                        directory path uses directory scope; in a non-file
+                        buffer the working-copy scope is used. `--dir` forces
+                        directory scope, `--repo` forces the working-copy root.
+
+                                                                *:SvnLogDir*
+:SvnLogDir [path]       Directory-scoped log. Defaults to the current file's
+                        directory, or the cwd.
 
                                                                  *:SvnBlame*
 :SvnBlame               Cycle blame mode: off -> current line -> whole file.
@@ -115,9 +120,10 @@ No global keymaps are created by default. View keymaps are buffer-local.
                         log, commit, blame, conflict.
 
 Plug mappings:
-  <Plug>(svn-workbench)   <Plug>(svn-log)       <Plug>(svn-blame-cycle)
-  <Plug>(svn-update)      <Plug>(svn-revert)    <Plug>(svn-resolve)
-  <Plug>(svn-check-remote) <Plug>(svn-help)
+  <Plug>(svn-workbench)   <Plug>(svn-log)       <Plug>(svn-log-repo)
+  <Plug>(svn-log-dir)     <Plug>(svn-blame-cycle) <Plug>(svn-update)
+  <Plug>(svn-revert)      <Plug>(svn-resolve)   <Plug>(svn-check-remote)
+  <Plug>(svn-help)
 
 ==============================================================================
 5. WORKBENCH                                              *opensvn-workbench*
@@ -155,11 +161,18 @@ default) and commit details/changed files share the top row; the selected file
 diff occupies the whole width underneath. At narrow widths the right side
 becomes a single combined detail pane below the list.
 
+Scopes: `:SvnLog` from a file uses that file's history; `:SvnLogDir` (or
+`:SvnLog --dir`) uses the current file's directory; `:SvnLog --repo` uses the
+working-copy root. Inside an `svn:externals` checkout the external directory is
+its own working copy root, so `--repo` shows that external's history and
+directory scope works within it. `t` toggles between the path and the
+working-copy scope.
+
                                                            *opensvn-log-keys*
   j / k       navigate revisions (details and diff follow)
   <Tab>       cycle panes
   <CR>        focus details (from the revision list)
-  t           toggle file <-> working-copy scope (when opened from a file)
+  t           toggle path <-> working-copy scope (file or directory path)
   /           search the history (glob syntax, case-insensitive)
   c           clear the search and reload
   l           search older history / load older revisions

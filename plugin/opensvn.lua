@@ -45,21 +45,57 @@ local function open_workbench()
   require("svn.ui.workbench").open()
 end
 
+local function resolve_log_path(raw, want_dir)
+  local path = raw and vim.fn.fnamemodify(raw, ":p") or nil
+  if path then
+    local stat = vim.uv.fs_stat(path)
+    if stat and stat.type == "directory" then return path, true end
+    if want_dir then return vim.fs.dirname(path), true end
+    return path, false
+  end
+  local file = current_file()
+  if want_dir then
+    return file and vim.fs.dirname(file) or vim.uv.cwd(), true
+  end
+  return file, false
+end
+
 local function open_log(args)
   ensure()
-  local file, repo
+  local raw, repo, dir = nil, false, false
   for _, a in ipairs(args.fargs) do
     if a == "--repo" then
       repo = true
+    elseif a == "--dir" then
+      dir = true
     elseif a ~= "" then
-      file = vim.fn.fnamemodify(a, ":p")
+      raw = a
     end
   end
-  if not file and not repo then file = current_file() end
-  local base = file or vim.uv.cwd()
-  open_session(base, function(sess)
-    local opts = file and { scope = "file", file_path = file } or { scope = "wc" }
-    require("svn.ui.log").open(sess, opts)
+  local path = resolve_log_path(raw, dir)
+  if repo then
+    open_session(path or vim.uv.cwd(), function(sess)
+      require("svn.ui.log").open(sess, { scope = "wc" })
+    end)
+    return
+  end
+  if not path then
+    open_session(vim.uv.cwd(), function(sess)
+      require("svn.ui.log").open(sess, { scope = "wc" })
+    end)
+    return
+  end
+  open_session(path, function(sess)
+    require("svn.ui.log").open(sess, { scope = "file", file_path = path })
+  end)
+end
+
+local function open_log_dir(args)
+  ensure()
+  local path = resolve_log_path(args.args ~= "" and args.args or nil, true)
+  path = path or vim.uv.cwd()
+  open_session(path, function(sess)
+    require("svn.ui.log").open(sess, { scope = "file", file_path = path })
   end)
 end
 
@@ -293,6 +329,7 @@ local commands = {
   { "Svn", open_workbench, {} },
   { "SvnStatus", open_workbench, {} },
   { "SvnLog", open_log, { nargs = "*", complete = "file" } },
+  { "SvnLogDir", open_log_dir, { nargs = "?", complete = "file" } },
   { "SvnBlame", blame_cycle, {} },
   { "SvnUpdate", update, {} },
   { "SvnRevert", revert, { nargs = "*", complete = "file" } },
@@ -319,6 +356,8 @@ end
 
 vim.keymap.set("n", "<Plug>(svn-workbench)", function() vim.cmd "Svn" end, { desc = "opensvn workbench" })
 vim.keymap.set("n", "<Plug>(svn-log)", function() vim.cmd "SvnLog" end, { desc = "opensvn log" })
+vim.keymap.set("n", "<Plug>(svn-log-repo)", function() vim.cmd "SvnLog --repo" end, { desc = "opensvn WC/external log" })
+vim.keymap.set("n", "<Plug>(svn-log-dir)", function() vim.cmd "SvnLogDir" end, { desc = "opensvn directory log" })
 vim.keymap.set("n", "<Plug>(svn-blame-cycle)", function() vim.cmd "SvnBlame" end, { desc = "opensvn blame cycle" })
 vim.keymap.set("n", "<Plug>(svn-update)", function() vim.cmd "SvnUpdate" end, { desc = "opensvn update" })
 vim.keymap.set("n", "<Plug>(svn-revert)", function() vim.cmd "SvnRevert" end, { desc = "opensvn revert" })
