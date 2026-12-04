@@ -329,6 +329,48 @@ local function help(args)
   require("svn.ui.help").open(known[kind] and kind or "all")
 end
 
+local function signs_command(args)
+  local signs = require "svn.signs"
+  local layer = "signs"
+  local value
+  local first, second = args.fargs[1], args.fargs[2]
+  if first == "numhl" or first == "linehl" then
+    layer = first
+    if second == "on" then
+      value = true
+    elseif second == "off" then
+      value = false
+    end
+  elseif first == "on" or first == "off" or first == "toggle" then
+    if first == "on" then
+      value = true
+    elseif first == "off" then
+      value = false
+    end
+  elseif first ~= nil then
+    notify("Usage: :SvnSigns [signs|numhl|linehl] [on|off|toggle]", vim.log.levels.ERROR)
+    return
+  end
+  local on = signs.set_layer(vim.api.nvim_get_current_buf(), layer, value)
+  if on == nil then return end
+  notify(("SVN %s %s"):format(layer, on and "on" or "off"))
+end
+
+local function signs_refresh()
+  require("svn.signs").refresh(vim.api.nvim_get_current_buf(), function(reason)
+    if reason == "ready" then return end
+    local text = {
+      unavailable = "file is not versioned",
+      binary = "binary file",
+      undecodable = "undecodable content",
+      too_large = "file exceeds signs.max_file_length",
+      disabled = "SVN signs are disabled",
+      not_in_working_copy = "not inside an SVN working copy",
+    }
+    notify("SVN signs unavailable: " .. (text[reason] or tostring(reason)), vim.log.levels.WARN)
+  end)
+end
+
 local commands = {
   { "Svn", open_workbench, {} },
   { "SvnStatus", open_workbench, {} },
@@ -342,6 +384,12 @@ local commands = {
   { "SvnRemove", remove, { nargs = "*", complete = "file" } },
   { "SvnResolve", resolve, { nargs = "*", complete = "file" } },
   { "SvnCheckRemote", check_remote, {} },
+  {
+    "SvnSigns",
+    signs_command,
+    { nargs = "*", complete = function() return { "on", "off", "toggle", "numhl", "linehl" } end },
+  },
+  { "SvnSignsRefresh", signs_refresh, {} },
   {
     "SvnHelp",
     help,
@@ -370,3 +418,9 @@ vim.keymap.set("n", "<Plug>(svn-revert)", function() vim.cmd "SvnRevert" end, { 
 vim.keymap.set("n", "<Plug>(svn-resolve)", function() vim.cmd "SvnResolve" end, { desc = "opensvn resolve" })
 vim.keymap.set("n", "<Plug>(svn-check-remote)", function() vim.cmd "SvnCheckRemote" end, { desc = "opensvn check remote" })
 vim.keymap.set("n", "<Plug>(svn-help)", function() vim.cmd "SvnHelp" end, { desc = "opensvn key reference" })
+vim.keymap.set("n", "<Plug>(svn-hunk-next)", function() ensure(); require("svn.signs").nav_hunk(0, 1, vim.v.count1) end, { desc = "opensvn next hunk" })
+vim.keymap.set("n", "<Plug>(svn-hunk-prev)", function() ensure(); require("svn.signs").nav_hunk(0, -1, vim.v.count1) end, { desc = "opensvn previous hunk" })
+vim.keymap.set("n", "<Plug>(svn-hunk-preview)", function() ensure(); require("svn.signs").preview_hunk(0) end, { desc = "opensvn preview hunk" })
+vim.keymap.set("n", "<Plug>(svn-hunk-reset)", function() ensure(); require("svn.signs").reset_hunk(0) end, { desc = "opensvn reset hunk" })
+vim.keymap.set("n", "<Plug>(svn-buffer-reset)", function() ensure(); require("svn.signs").reset_buffer(0) end, { desc = "opensvn reset buffer to BASE" })
+vim.keymap.set("n", "<Plug>(svn-signs-toggle)", function() ensure(); require("svn.signs").set_layer(0, "signs") end, { desc = "opensvn toggle signs" })
