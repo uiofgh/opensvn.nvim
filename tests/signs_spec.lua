@@ -176,3 +176,152 @@ describe("svn.signs.preview_text", function()
     assert.are.equal("-b", lines[5])
   end)
 end)
+
+local helpers = require "tests.helpers"
+
+local function base_repo_file(lines)
+  local env = helpers.create_repo()
+  vim.fn.writefile(lines, env.wc .. "/f.txt")
+  helpers.sh({ "svn", "add", "f.txt" }, { cwd = env.wc })
+  helpers.sh({ "svn", "commit", "-q", "-m", "base" }, { cwd = env.wc })
+  helpers.sh({ "svn", "update", "-q" }, { cwd = env.wc })
+  return env
+end
+
+local function attach_file(path)
+  local buf = vim.fn.bufadd(path)
+  vim.fn.bufload(buf)
+  signs.attach(buf)
+  assert.is_true(helpers.wait_for(function()
+    local st = signs.state(buf)
+    return st and st.base_state ~= "loading" and st.base_state ~= "idle"
+  end))
+  return buf
+end
+
+local function ns_marks(buf)
+  return vim.api.nvim_buf_get_extmarks(buf, vim.api.nvim_create_namespace "svn-signs", 0, -1, { details = true })
+end
+
+describe("svn.signs engine", function()
+  if not helpers.has_svn() then
+    pending "svn/svnadmin not available"
+    return
+  end
+
+  local bufs = {}
+
+  after_each(function()
+    for _, b in ipairs(bufs) do
+      if vim.api.nvim_buf_is_valid(b) then vim.api.nvim_buf_delete(b, { force = true }) end
+    end
+    bufs = {}
+  end)
+
+  it("attaches, loads BASE, and shows no signs for unchanged files", function()
+    local env = base_repo_file { "a", "b", "c" }
+    local buf = attach_file(env.wc .. "/f.txt")
+    table.insert(bufs, buf)
+    local st = signs.state(buf)
+    assert.are.equal("ready", st.base_state)
+    assert.are.same({ "a", "b", "c" }, st.base)
+    assert.are.same({}, st.marks)
+    assert.are.equal(0, #ns_marks(buf))
+  end)
+
+  it("updates signs live after buffer edits", function()
+    local env = base_repo_file { "a", "b", "c" }
+    local buf = attach_file(env.wc .. "/f.txt")
+    table.insert(bufs, buf)
+
+    vim.api.nvim_buf_set_lines(buf, 1, 2, false, { "B" })
+    assert.is_true(helpers.wait_for(function()
+      local st = signs.state(buf)
+      return st and st.marks[2] == "change"
+    end))
+
+    local marks = ns_marks(buf)
+    assert.are.equal(1, #marks)
+    assert.are.equal("│", vim.trim(marks[1][4].sign_text))
+    assert.are.equal("SvnSignChange", marks[1][4].sign_hl_group)
+  end)
+
+  it("maps added and deleted lines", function()
+    local env = base_repo_file { "a", "b", "c" }
+    local buf = attach_file(env.wc .. "/f.txt")
+    table.insert(bufs, buf)
+
+    vim.api.nvim_buf_set_lines(buf, 3, 3, false, { "d" })
+    assert.is_true(helpers.wait_for(function()
+      local st = signs.state(buf)
+      return st and st.marks[4] == "add"
+    end))
+
+    vim.api.nvim_buf_set_lines(buf, 1, 2, false, {})
+    assert.is_true(helpers.wait_for(function()
+      local st = signs.state(buf)
+      return st and st.marks[2] == "delete"
+    end))
+  end)
+
+  it("skips unversioned files", function()
+    local env = helpers.create_repo()
+    vim.fn.writefile({ "x" }, env.wc .. "/u.txt")
+    local buf = attach_file(env.wc .. "/u.txt")
+    table.insert(bufs, buf)
+    assert.are.equal("unavailable", signs.state(buf).base_state)
+    assert.are.equal(0, #ns_marks(buf))
+  end)
+
+  it("skips binary files", function()
+    local env = helpers.create_repo()
+    helpers.sh({ "sh", "-c", "printf 'a\\0b' > bin.dat" }, { cwd = env.wc })
+    helpers.sh({ "svn", "add", "bin.dat" }, { cwd = env.wc })
+    helpers.sh({ "svn", "commit", "-q", "-m", "bin" }, { cwd = env.wc })
+    local buf = attach_file(env.wc .. "/bin.dat")
+    table.insert(bufs, buf)
+    assert.are.equal("binary", signs.state(buf).base_state)
+    assert.are.equal(0, #ns_marks(buf))
+  end)
+
+  it("does not flag keyword/eol-style files that are unchanged", function()
+    local env = helpers.create_repo()
+    local path = env.wc .. "/k.txt"
+    helpers.sh({ "sh", "-c", "printf 'top\\n$Revision$\\nmid\\n' > k.txt" }, { cwd = env.wc })
+    helpers.sh({ "svn", "add", "k.txt" }, { cwd = env.wc })
+    helpers.sh({ "svn", "propset", "-q", "svn:keywords", "Revision", "k.txt" }, { cwd = env.wc })
+    helpers.sh({ "svn", "propset", "-q", "svn:eol-style", "CRLF", "k.txt" }, { cwd = env.wc })
+    helpers.sh({ "svn", "commit", "-q", "-m", "keywords" }, { cwd = env.wc })
+    vim.fn.delete(path)
+    helpers.sh({ "svn", "update", "-q" }, { cwd = env.wc })
+    local buf = attach_file(path)
+    table.insert(bufs, buf)
+    assert.are.equal("ready", signs.state(buf).base_state)
+    assert.are.same({}, signs.state(buf).marks)
+    assert.are.equal(0, #ns_marks(buf))
+  end)
+
+  it("toggles numhl/linehl and the signs layer", function()
+    local env = base_repo_file { "a", "b", "c" }
+    local buf = attach_file(env.wc .. "/f.txt")
+    table.insert(bufs, buf)
+    vim.api.nvim_buf_set_lines(buf, 1, 2, false, { "B" })
+    assert.is_true(helpers.wait_for(function()
+      local st = signs.state(buf)
+      return st and st.marks[2] == "change"
+    end))
+
+    signs.set_layer(buf, "numhl", true)
+    local marks = ns_marks(buf)
+    assert.are.equal("SvnSignChangeNr", marks[1][4].number_hl_group)
+
+    signs.set_layer(buf, "linehl", true)
+    marks = ns_marks(buf)
+    assert.are.equal("SvnSignChangeLn", marks[1][4].line_hl_group)
+
+    assert.is_false(signs.set_layer(buf, "signs", false))
+    assert.are.equal(0, #ns_marks(buf))
+    assert.is_true(signs.set_layer(buf, "signs", true))
+    assert.is_true(helpers.wait_for(function() return #ns_marks(buf) == 1 end))
+  end)
+end)

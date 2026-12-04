@@ -118,4 +118,216 @@ function M.preview_text(base_lines, cur_lines, h, path)
   return out
 end
 
+local KIND_SUFFIX = {
+  add = "Add",
+  change = "Change",
+  delete = "Delete",
+  topdelete = "TopDelete",
+  changedelete = "ChangeDelete",
+}
+
+local function resolve_buf(buf)
+  if not buf or buf == 0 then return vim.api.nvim_get_current_buf() end
+  return buf
+end
+
+local function buffer_lines(buf)
+  local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
+  for i, l in ipairs(lines) do lines[i] = (l:gsub("\r$", "")) end
+  return lines
+end
+
+local function state_for(buf)
+  local st = states[buf]
+  if not st then
+    local cfg = config.get().signs
+    st = {
+      buf = buf,
+      generation = 0,
+      base = nil,
+      base_state = "idle",
+      hunks = {},
+      marks = {},
+      mark_lines = {},
+      cur = nil,
+      show = cfg.enable,
+      numhl = cfg.numhl,
+      linehl = cfg.linehl,
+      stale = true,
+    }
+    states[buf] = st
+  end
+  return st
+end
+
+function M.state(buf)
+  return states[resolve_buf(buf)]
+end
+
+local function render(st)
+  if not vim.api.nvim_buf_is_valid(st.buf) then return end
+  vim.api.nvim_buf_clear_namespace(st.buf, ns, 0, -1)
+  st.mark_lines = {}
+  if not st.show or st.base_state ~= "ready" or not st.cur then return end
+  local cfg = config.get().signs
+  local line_count = vim.api.nvim_buf_line_count(st.buf)
+  for line, kind in pairs(st.marks) do
+    local suffix = KIND_SUFFIX[kind]
+    local hl = "SvnSign" .. suffix
+    local opts = {
+      sign_text = cfg.glyphs[kind],
+      sign_hl_group = hl,
+      priority = cfg.priority,
+    }
+    if st.numhl then opts.number_hl_group = hl .. "Nr" end
+    if st.linehl then opts.line_hl_group = hl .. "Ln" end
+    local target = math.max(1, math.min(line, line_count))
+    pcall(vim.api.nvim_buf_set_extmark, st.buf, ns, target - 1, 0, opts)
+    table.insert(st.mark_lines, target)
+  end
+  table.sort(st.mark_lines)
+end
+
+local function recompute(st)
+  if not vim.api.nvim_buf_is_valid(st.buf) then return end
+  local cfg = config.get().signs
+  st.hunks, st.marks, st.cur = {}, {}, nil
+  if st.base_state ~= "ready" or not st.base then
+    render(st)
+    return
+  end
+  local cur = buffer_lines(st.buf)
+  if #cur > cfg.max_file_length or #st.base > cfg.max_file_length then
+    render(st)
+    return
+  end
+  local ok, hunks = pcall(vim.diff, M.join_lines(st.base), M.join_lines(cur), { result_type = "indices" })
+  st.hunks = ok and hunks or {}
+  st.cur = cur
+  st.marks = M.signs_from_hunks(st.hunks, #cur)
+  render(st)
+end
+
+local function debounce(st, field, delay, fn)
+  if st[field] then st[field]:stop() end
+  if not st[field] then st[field] = vim.uv.new_timer() end
+  st[field]:start(delay, 0, vim.schedule_wrap(function()
+    if not vim.api.nvim_buf_is_valid(st.buf) then return end
+    fn()
+  end))
+end
+
+local function load_base(st, cb)
+  if not vim.api.nvim_buf_is_valid(st.buf) then return end
+  local cfg = config.get()
+  local function finish(base_state)
+    st.base_state = base_state
+    st.stale = false
+    st.hunks, st.marks = {}, {}
+    if base_state ~= "ready" then st.cur = nil end
+    render(st)
+    if cb then cb(base_state) end
+  end
+  if vim.api.nvim_buf_line_count(st.buf) > cfg.signs.max_file_length then
+    st.base = nil
+    finish "too_large"
+    return
+  end
+  local name = vim.api.nvim_buf_get_name(st.buf)
+  st.generation = st.generation + 1
+  local gen = st.generation
+  st.base_state = "loading"
+  cli.run({ "cat", "-r", "BASE", "--", name }, {
+    cwd = vim.fs.dirname(name),
+    on_exit = function(res)
+      if gen ~= st.generation or not vim.api.nvim_buf_is_valid(st.buf) then return end
+      if res.code ~= 0 then
+        st.base = nil
+        finish "unavailable"
+        return
+      end
+      local lines, reason = M.decode_base(res.stdout, cfg.encoding.fallback)
+      if not lines then
+        st.base = nil
+        finish(reason or "undecodable")
+        return
+      end
+      st.base = lines
+      st.base_state = "ready"
+      st.stale = false
+      recompute(st)
+      if cb then cb "ready" end
+    end,
+  })
+end
+
+function M.attach(buf)
+  buf = resolve_buf(buf)
+  if not config.get().signs.enable then return end
+  if not buffer_util.eligible(buf) then return end
+  local st = states[buf]
+  if st and st.attach_handle then
+    if st.stale then load_base(st) end
+    return
+  end
+  st = state_for(buf)
+  st.attach_handle = vim.api.nvim_buf_attach(buf, false, {
+    on_lines = function()
+      if not st.show or st.base_state ~= "ready" then return end
+      debounce(st, "text_timer", config.get().signs.delay_ms, function() recompute(st) end)
+    end,
+    on_reload = function() load_base(st) end,
+    on_detach = function() M.detach(buf) end,
+  })
+  load_base(st)
+end
+
+function M.detach(buf)
+  buf = resolve_buf(buf)
+  local st = states[buf]
+  if not st then return end
+  for _, field in ipairs { "text_timer", "base_timer" } do
+    if st[field] then
+      st[field]:stop()
+      st[field]:close()
+      st[field] = nil
+    end
+  end
+  st.attach_handle = nil
+  if vim.api.nvim_buf_is_valid(buf) then
+    vim.api.nvim_buf_clear_namespace(buf, ns, 0, -1)
+  end
+  states[buf] = nil
+end
+
+function M.set_layer(buf, layer, value)
+  buf = resolve_buf(buf)
+  if not config.get().signs.enable then
+    notify("SVN signs are disabled", vim.log.levels.INFO)
+    return nil
+  end
+  local st = states[buf]
+  if not st then
+    notify("SVN signs are not active in this buffer", vim.log.levels.INFO)
+    return nil
+  end
+  if layer == "signs" then
+    st.show = (value == nil) and not st.show or value
+    if st.show then
+      if st.base_state == "ready" then
+        recompute(st)
+      else
+        render(st)
+      end
+    else
+      render(st)
+    end
+    return st.show
+  end
+  if layer ~= "numhl" and layer ~= "linehl" then return nil end
+  st[layer] = (value == nil) and not st[layer] or value
+  render(st)
+  return st[layer]
+end
+
 return M
