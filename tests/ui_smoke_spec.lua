@@ -107,6 +107,16 @@ describe("ui smoke", function()
     vim.cmd "stopinsert"
   end)
 
+  it("opens the all-keys help", function()
+    local win = require("svn.ui.help").open "all"
+    assert.is_true(vim.api.nvim_win_is_valid(win))
+    local buf = vim.api.nvim_win_get_buf(win)
+    local text = table.concat(vim.api.nvim_buf_get_lines(buf, 0, -1, false), "\n")
+    assert.is_truthy(text:find("Workbench", 1, true))
+    assert.is_truthy(text:find(":SvnHelp", 1, true))
+    vim.api.nvim_win_close(win, true)
+  end)
+
   it("opens the conflict merge view", function()
     local dir = helpers.tempdir()
     local repo = dir .. "/repo"

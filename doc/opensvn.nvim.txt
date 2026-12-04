@@ -110,12 +110,14 @@ No global keymaps are created by default. View keymaps are buffer-local.
 :SvnCheckRemote         Run `svn status -u` and report the remote change count.
 
                                                                   *:SvnHelp*
-:SvnHelp                Open this help file.
+:SvnHelp [view]         Open the key-reference window. Without an argument the
+                        full reference is shown; view is one of workbench,
+                        log, commit, blame, conflict.
 
 Plug mappings:
   <Plug>(svn-workbench)   <Plug>(svn-log)       <Plug>(svn-blame-cycle)
   <Plug>(svn-update)      <Plug>(svn-revert)    <Plug>(svn-resolve)
-  <Plug>(svn-check-remote)
+  <Plug>(svn-check-remote) <Plug>(svn-help)
 
 ==============================================================================
 5. WORKBENCH                                              *opensvn-workbench*

@@ -4,7 +4,7 @@ local M = {}
 
 local help = {
   workbench = {
-    "opensvn workbench",
+    "opensvn workbench · ? close · :SvnHelp shows all keys",
     "",
     "<Space>  select / deselect        S / gS  select all / clear",
     "<CR>     open file / merge conflict",
@@ -12,61 +12,125 @@ local help = {
     "u        update                   U       check remote",
     "c        commit selection         a       svn add selected",
     "x        svn rm selected missing  R       revert selected",
+    "s        mark conflict resolved",
     "L        log view                 za/zc/zo/zM/zR  folds",
     "?        help                     q       close",
   },
   log = {
-    "opensvn log",
+    "opensvn log · ? close · :SvnHelp shows all keys",
     "",
     "j/k      navigate revisions       Tab     cycle panes",
-    "t        toggle file/WC scope     l       load older revisions",
+    "<CR>     focus details            t       toggle file/WC scope",
+    "l        load older revisions     r       reload",
     "R        reverse-merge revision   gf      reverse-merge selected file",
     "y        yank revision            ?       help",
     "q        close",
   },
   commit = {
-    "opensvn commit",
+    "opensvn commit · ? close",
     "",
     "<C-s>    submit commit            q       cancel",
     "gh       insert recent message    ?       help",
   },
   blame = {
-    "opensvn blame",
+    "opensvn blame · ? close",
     "",
-    ":SvnBlame  cycle off → current line → whole file",
-    "           (applies to all file buffers in an SVN working copy)",
+    ":SvnBlame  cycle off → current line → whole file (global)",
     "gB         open commit of the annotated line (configurable)",
+    "Note: blame applies to file buffers inside SVN working copies.",
+    "?          close this help        :SvnHelp all keys",
   },
   conflict = {
-    "opensvn conflict merge",
+    "opensvn conflict merge · ? close",
     "",
     "<C-s>    save merged file         s       save & resolve (accept working)",
     "1/2/3    accept mine/base/theirs  [x/]x   previous/next marker",
     "q        close (confirm if unsaved)",
   },
+  all = {
+    "opensvn.nvim — key reference",
+    "",
+    "Commands",
+    "  :Svn / :SvnStatus       status workbench",
+    "  :SvnLog [path]          log; file scope in a file buffer, --repo forces WC",
+    "  :SvnBlame               cycle blame: off → current line → whole file",
+    "  :SvnUpdate              streaming update to HEAD",
+    "  :SvnRevert [paths…]     revert local changes (confirmation)",
+    "  :SvnAdd [paths…]        svn add (directories recursively)",
+    "  :SvnRemove [paths…]     schedule deletion (svn rm)",
+    "  :SvnResolve [--accept=ARG] [path]",
+    "  :SvnCheckRemote         remote change count",
+    "  :SvnHelp [view]         this help (view: workbench/log/commit/blame/conflict)",
+    "",
+    "Workbench",
+    "  <Space>  select / deselect       S / gS   select all / clear",
+    "  <CR>     open file / merge conflict",
+    "  d / Tab  focus diff / cycle panes",
+    "  r        refresh                 u        update",
+    "  U        check remote            c        commit selection",
+    "  a        svn add                 x        svn rm missing",
+    "  R        revert selected         s        mark conflict resolved",
+    "  L        log view                za/zc/zo/zM/zR  folds",
+    "  ?        help                    q        close",
+    "",
+    "Log",
+    "  j/k      navigate revisions      Tab      cycle panes",
+    "  <CR>     focus details           t        toggle file/WC scope",
+    "  l        load older revisions    r        reload",
+    "  R        reverse-merge revision  gf       reverse-merge selected file",
+    "  y        yank revision           ?        help",
+    "  q        close",
+    "",
+    "Commit",
+    "  <C-s>    submit                 q        cancel",
+    "  gh       insert recent message  ?        help",
+    "",
+    "Blame (global across file buffers in SVN working copies)",
+    "  :SvnBlame  off → current line → whole file",
+    "  gB         open the blamed commit (configurable via blame.keymap)",
+    "",
+    "Conflict merge",
+    "  <C-s>    save merged file       s        save & resolve (accept working)",
+    "  1/2/3    accept mine/base/theirs  [x/]x   previous/next marker",
+    "  q        close (confirm if unsaved)",
+    "",
+    "Suggested example mappings (not set by default)",
+    "  <leader>gv workbench   <leader>gl log",
+    "  <leader>gb blame       <leader>gu update",
+    "",
+    "q / ? / <Esc> close this help",
+  },
 }
 
 function M.open(kind)
-  local lines = help[kind] or { "opensvn help", "", "See :help opensvn.nvim" }
+  kind = kind or "all"
+  local lines = help[kind] or help.all
   local buf = render.scratch("help", { readonly = true })
   render.set_buffer(buf, render.build_lines(lines))
+
+  local max_width = math.max(20, vim.o.columns - 4)
   local width = 0
   for _, l in ipairs(lines) do width = math.max(width, vim.fn.strdisplaywidth(l)) end
-  width = math.min(math.max(width + 2, 40), vim.o.columns - 4)
-  local row = math.max(math.floor((vim.o.lines - #lines) / 2) - 1, 0)
+  width = math.min(math.max(width + 2, 40), max_width)
+  local height = math.min(#lines, math.max(3, vim.o.lines - 4))
+  local row = math.max(math.floor((vim.o.lines - height) / 2) - 1, 0)
   local col = math.max(math.floor((vim.o.columns - width) / 2), 0)
+
   local win = vim.api.nvim_open_win(buf, true, {
     relative = "editor",
     width = width,
-    height = #lines,
+    height = height,
     row = row,
     col = col,
     style = "minimal",
     border = "rounded",
-    title = " opensvn help ",
+    title = " opensvn help · q close ",
   })
-  vim.keymap.set("n", "q", function() vim.api.nvim_win_close(win, true) end, { buffer = buf })
-  vim.keymap.set("n", "<Esc>", function() vim.api.nvim_win_close(win, true) end, { buffer = buf })
+  vim.api.nvim_set_option_value("wrap", true, { win = win })
+  local function close() vim.api.nvim_win_close(win, true) end
+  for _, lhs in ipairs { "q", "?", "<Esc>" } do
+    vim.keymap.set("n", lhs, close, { buffer = buf, silent = true })
+  end
   return win
 end
 

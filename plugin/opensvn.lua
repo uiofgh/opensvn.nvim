@@ -283,9 +283,10 @@ local function check_remote()
   end)
 end
 
-local function help()
-  local ok = pcall(vim.cmd, "help opensvn.nvim")
-  if not ok then require("svn.ui.help").open "workbench" end
+local function help(args)
+  local kind = (args and args.args ~= "" and vim.trim(args.args)) or "all"
+  local known = { workbench = true, log = true, commit = true, blame = true, conflict = true }
+  require("svn.ui.help").open(known[kind] and kind or "all")
 end
 
 local commands = {
@@ -299,7 +300,14 @@ local commands = {
   { "SvnRemove", remove, { nargs = "*", complete = "file" } },
   { "SvnResolve", resolve, { nargs = "*", complete = "file" } },
   { "SvnCheckRemote", check_remote, {} },
-  { "SvnHelp", help, {} },
+  {
+    "SvnHelp",
+    help,
+    {
+      nargs = "?",
+      complete = function() return { "workbench", "log", "commit", "blame", "conflict" } end,
+    },
+  },
 }
 
 for _, def in ipairs(commands) do
@@ -316,3 +324,4 @@ vim.keymap.set("n", "<Plug>(svn-update)", function() vim.cmd "SvnUpdate" end, { 
 vim.keymap.set("n", "<Plug>(svn-revert)", function() vim.cmd "SvnRevert" end, { desc = "opensvn revert" })
 vim.keymap.set("n", "<Plug>(svn-resolve)", function() vim.cmd "SvnResolve" end, { desc = "opensvn resolve" })
 vim.keymap.set("n", "<Plug>(svn-check-remote)", function() vim.cmd "SvnCheckRemote" end, { desc = "opensvn check remote" })
+vim.keymap.set("n", "<Plug>(svn-help)", function() vim.cmd "SvnHelp" end, { desc = "opensvn key reference" })

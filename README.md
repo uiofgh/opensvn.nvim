@@ -86,9 +86,11 @@ Highlight groups (`SvnModified`, `SvnAdded`, `SvnConflict`, `SvnBlame`, `SvnDiff
 | `:SvnRemove [paths…]` | Schedule deletion (`svn rm`) for paths |
 | `:SvnResolve [--accept=ARG] [path]` | Resolve a conflict (default `working`) |
 | `:SvnCheckRemote` | `svn status -u`; reports the remote change count |
-| `:SvnHelp` | Open `:help opensvn.nvim` |
+| `:SvnHelp [view]` | Open the key-reference window (view: workbench/log/commit/blame/conflict) |
 
-`<Plug>` mappings: `<Plug>(svn-workbench)`, `<Plug>(svn-log)`, `<Plug>(svn-blame-cycle)`, `<Plug>(svn-update)`, `<Plug>(svn-revert)`, `<Plug>(svn-resolve)`, `<Plug>(svn-check-remote)`.
+Inside any TUI view, `?` opens that view's key help. `:SvnHelp` (no argument) opens the full reference, including commands, all view keymaps and blame.
+
+`<Plug>` mappings: `<Plug>(svn-workbench)`, `<Plug>(svn-log)`, `<Plug>(svn-blame-cycle)`, `<Plug>(svn-update)`, `<Plug>(svn-revert)`, `<Plug>(svn-resolve)`, `<Plug>(svn-check-remote)`, `<Plug>(svn-help)`.
 
 ## Workbench keys
 
