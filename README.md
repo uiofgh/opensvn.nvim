@@ -125,12 +125,15 @@ Log scopes:
 - `:SvnLogDir` / `:SvnLog --dir` → history of the current file's directory (or a given directory).
 - `:SvnLog --repo` (or `L` in the workbench) → the working-copy root history.
 - Opened inside an `svn:externals` checkout, the working copy is the **external directory itself** (SVN reports it as its own WC root), so `--repo` gives that external's history and directory scope works within it.
+- `u` walks up one directory per press; if the parent belongs to a different working copy (common with nested checkouts such as `project/script`), that working copy is discovered and its log opens. `S` prompts for an arbitrary path to switch scopes, including back down to a child checkout.
 
 | Key | Action |
 |---|---|
 | `j` / `k` | Navigate revisions; details and diff follow |
 | `Tab` / `<S-Tab>` | Cycle panes |
 | `t` | Toggle path ↔ working-copy scope (file or directory path) |
+| `u` | Open the parent directory's log; discovers another working copy when the parent is outside the current one (e.g. nested checkouts) |
+| `S` | Prompt for a path and open its log (file or directory, any working copy) |
 | `/` | Search the history (glob syntax; matches author, date, message and changed paths) |
 | `c` | Clear the search and reload |
 | `l` | Search older history / load older revisions |

@@ -139,6 +139,38 @@ describe("ui smoke", function()
     if not ok then error(err) end
   end)
 
+  it("ascends from a directory log to its parent directory", function()
+    vim.fn.mkdir(env.wc .. "/sub", "p")
+    vim.fn.writefile({ "s" }, env.wc .. "/sub/s.txt")
+    helpers.sh({ "svn", "add", "sub" }, { cwd = env.wc })
+    helpers.sh({ "svn", "commit", "-q", "-m", "add sub" }, { cwd = env.wc })
+    require("svn.ui.log").open(sess, { scope = "file", file_path = env.wc .. "/sub" })
+    local view = layout.valid "log"
+    assert.is_truthy(view)
+    local ctx = view.ctx
+    assert.is_true(helpers.wait_for(function() return #ctx.revisions > 0 end))
+    local invoked = false
+    for _, m in ipairs(vim.api.nvim_buf_get_keymap(ctx.list_buf, "n")) do
+      if m.lhs == "u" and m.callback then
+        m.callback()
+        invoked = true
+        break
+      end
+    end
+    assert.is_true(invoked)
+    local ascended = helpers.wait_for(function()
+      local v = layout.valid "log"
+      return v
+        and v.ctx
+        and v.ctx.file_path
+        and v.ctx.path_kind == "dir"
+        and vim.uv.fs_realpath(v.ctx.file_path) == vim.uv.fs_realpath(env.wc)
+    end)
+    assert.is_true(ascended)
+    local new_ctx = layout.valid("log").ctx
+    assert.is_true(helpers.wait_for(function() return #new_ctx.revisions > 0 end))
+  end)
+
   it("applies blame globally across file buffers", function()
     local blame = require "svn.ui.blame"
     vim.cmd("edit " .. vim.fn.fnameescape(env.wc .. "/a.txt"))

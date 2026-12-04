@@ -499,6 +499,61 @@ local function toggle_scope(ctx)
   set_target(ctx, function() reload(ctx) end)
 end
 
+local function current_base_path(ctx)
+  if ctx.scope == "wc" then return ctx.session.root end
+  return ctx.file_path or ctx.session.root
+end
+
+local function open_path_log(session, path)
+  M.open(session, { scope = "file", file_path = path })
+end
+
+local function ascend_scope(ctx)
+  local base = current_base_path(ctx)
+  local parent = vim.fs.dirname(base)
+  if not parent or parent == base then
+    vim.notify("Already at the filesystem root", vim.log.levels.WARN, { title = "opensvn" })
+    return
+  end
+  local root = ctx.session.root
+  local prefix = root:sub(-1) == "/" and root or (root .. "/")
+  if parent == root or parent:sub(1, #prefix) == prefix then
+    open_path_log(ctx.session, parent)
+    return
+  end
+  require("svn.session").open(parent, function(err, sess)
+    if err then
+      vim.notify("No SVN working copy at parent: " .. parent, vim.log.levels.WARN, { title = "opensvn" })
+      return
+    end
+    open_path_log(sess, parent)
+  end)
+end
+
+local function prompt_scope(ctx)
+  local base = current_base_path(ctx)
+  vim.ui.input({ prompt = "Open log for path: ", default = base }, function(input)
+    if input == nil then return end
+    input = vim.trim(input)
+    if input == "" then return end
+    local path = vim.fn.fnamemodify(input, ":p")
+    if path ~= "/" then path = path:gsub("/+$", "") end
+    local stat = vim.uv.fs_stat(path)
+    if not stat then
+      vim.notify("Path not found: " .. path, vim.log.levels.WARN, { title = "opensvn" })
+      return
+    end
+    local session_path = stat.type == "file" and vim.fs.dirname(path) or path
+    require("svn.session").open(session_path, function(err, sess)
+      if err then
+        vim.notify("Not an SVN working copy: " .. path, vim.log.levels.ERROR, { title = "opensvn" })
+        return
+      end
+      open_path_log(sess, path)
+    end)
+  end)
+end
+
 local function handle_merge_result(ctx, res, out, label)
   if res.code ~= 0 then
     local hint = "Merge failed. Review the output; update the working copy if it is mixed-revision."
@@ -582,6 +637,8 @@ local function setup_keymaps(ctx)
     map(buf, "?", function() help.open "log" end, "Help")
     map(buf, "/", function() prompt_search(ctx) end, "Search log")
     map(buf, "c", function() clear_search(ctx) end, "Clear search")
+    map(buf, "u", function() ascend_scope(ctx) end, "Log for parent directory")
+    map(buf, "S", function() prompt_scope(ctx) end, "Open log for path")
     map(buf, "q", close, "Close")
     map(buf, "R", function() merge_rev(ctx) end, "Reverse-merge revision")
     map(buf, "gf", function() merge_file(ctx) end, "Reverse-merge file")

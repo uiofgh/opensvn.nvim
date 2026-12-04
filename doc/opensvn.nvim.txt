@@ -166,13 +166,17 @@ Scopes: `:SvnLog` from a file uses that file's history; `:SvnLogDir` (or
 working-copy root. Inside an `svn:externals` checkout the external directory is
 its own working copy root, so `--repo` shows that external's history and
 directory scope works within it. `t` toggles between the path and the
-working-copy scope.
+working-copy scope. `u` opens the parent directory's log; when the parent is
+outside the current working copy (nested checkouts) another working copy is
+discovered. `S` prompts for an arbitrary file/directory path.
 
                                                            *opensvn-log-keys*
   j / k       navigate revisions (details and diff follow)
   <Tab>       cycle panes
   <CR>        focus details (from the revision list)
   t           toggle path <-> working-copy scope (file or directory path)
+  u           parent directory log; discovers another working copy if needed
+  S           prompt for a file/directory path and open its log
   /           search the history (glob syntax, case-insensitive)
   c           clear the search and reload
   l           search older history / load older revisions
