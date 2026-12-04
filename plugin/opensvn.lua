@@ -325,7 +325,7 @@ end
 
 local function help(args)
   local kind = (args and args.args ~= "" and vim.trim(args.args)) or "all"
-  local known = { workbench = true, log = true, commit = true, blame = true, conflict = true }
+  local known = { workbench = true, log = true, commit = true, blame = true, conflict = true, signs = true }
   require("svn.ui.help").open(known[kind] and kind or "all")
 end
 
@@ -395,7 +395,7 @@ local commands = {
     help,
     {
       nargs = "?",
-      complete = function() return { "workbench", "log", "commit", "blame", "conflict" } end,
+      complete = function() return { "workbench", "log", "commit", "blame", "conflict", "signs" } end,
     },
   },
 }

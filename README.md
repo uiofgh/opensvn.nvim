@@ -1,6 +1,6 @@
 # opensvn.nvim
 
-A zero-dependency SVN TUI for Neovim: status workbench, commit flow, log browser with reverse-merge, blame virtual text, update, conflict resolution and local revert.
+A zero-dependency SVN TUI for Neovim: status workbench, commit flow, log browser with reverse-merge, blame virtual text, gitsigns-style line signs, update, conflict resolution and local revert.
 
 Requires Neovim ≥ 0.10 and the `svn` command-line client (≥ 1.8). No runtime plugin dependencies.
 
@@ -10,6 +10,7 @@ Requires Neovim ≥ 0.10 and the `svn` command-line client (≥ 1.8). No runtime
 - **Commit tab**: read-only file manifest, multi-line message editor, recent-message history, targeted `svn commit` of the selected paths only.
 - **Log browser** (`:SvnLog`): file, directory, working-copy or external-working-copy history with paged loading. Wide layout: revision list (50%) and commit details/changed files share the top row; the selected file diff spans the full width below. Reverse-merge a whole revision or a single file from a revision.
 - **Blame** (`:SvnBlame`): cycle off → current line → whole file virtual text (author · date · revision · log excerpt); `gB` opens the blamed revision.
+- **Line signs**: gitsigns-style signs for versioned files (add/change/delete/topdelete/changedelete) updated live while typing from a cached BASE (`vim.diff`, no svn process per keystroke), optional `numhl`/`linehl`, `]c`/`[c` hunk navigation, floating hunk preview and undoable buffer-level reset. Unversioned, binary and oversized files are skipped.
 - **Update** (`:SvnUpdate` or `u` in the workbench): streaming `svn update --accept postpone`, conflict surfacing, manual remote check.
 - **Conflicts**: native Neovim diff layout with LOCAL/BASE/REMOTE panes and an editable merged result; quick `mine-full` / `base` / `theirs-full` accepts; tree conflicts can be marked resolved.
 - **Local revert**: revert selected status entries with a specific confirmation.
@@ -65,10 +66,19 @@ require("svn").setup {
   status = { show_unversioned = true, show_ignored = false, refresh_on_write = true, debounce_ms = 300 },
   log = { page_size = 100, search_page_size = 500, search_max_windows = 5, auto_load = true },
   blame = { delay_ms = 150, max_width = 60, date_format = "%Y-%m-%d", excerpt_chars = 48, keymap = "gB" },
+  signs = {
+    enable = true,
+    delay_ms = 150,
+    max_file_length = 40000,
+    priority = 6,
+    numhl = false,
+    linehl = false,
+    glyphs = { add = "│", change = "│", delete = "~", topdelete = "~", changedelete = "~" },
+  },
   encoding = { fallback = { "gb18030", "gbk" }, binary = "placeholder" },
   commit = { message_history_size = 50 },
   update = { accept = "postpone", keep_output = false },
-  keymaps = { workbench = true, log = true, blame = true, commit = true },
+  keymaps = { workbench = true, log = true, blame = true, commit = true, signs = true },
   highlights = {},
 }
 ```
@@ -90,11 +100,13 @@ Highlight groups (`SvnModified`, `SvnAdded`, `SvnConflict`, `SvnBlame`, `SvnDiff
 | `:SvnRemove [paths…]` | Schedule deletion (`svn rm`) for paths |
 | `:SvnResolve [--accept=ARG] [path]` | Resolve a conflict (default `working`) |
 | `:SvnCheckRemote` | `svn status -u`; reports the remote change count |
-| `:SvnHelp [view]` | Open the key-reference window (view: workbench/log/commit/blame/conflict) |
+| `:SvnSigns [layer] [on\|off\|toggle]` | Toggle sign layers for the current buffer (`signs`, `numhl`, `linehl`) |
+| `:SvnSignsRefresh` | Re-fetch BASE and redraw signs; reports why a buffer is skipped |
+| `:SvnHelp [view]` | Open the key-reference window (view: workbench/log/commit/blame/signs/conflict) |
 
 Inside any TUI view, `?` opens that view's key help. `:SvnHelp` (no argument) opens the full reference, including commands, all view keymaps and blame.
 
-`<Plug>` mappings: `<Plug>(svn-workbench)`, `<Plug>(svn-log)`, `<Plug>(svn-log-repo)`, `<Plug>(svn-log-dir)`, `<Plug>(svn-blame-cycle)`, `<Plug>(svn-line-commit)`, `<Plug>(svn-update)`, `<Plug>(svn-revert)`, `<Plug>(svn-resolve)`, `<Plug>(svn-check-remote)`, `<Plug>(svn-help)`.
+`<Plug>` mappings: `<Plug>(svn-workbench)`, `<Plug>(svn-log)`, `<Plug>(svn-log-repo)`, `<Plug>(svn-log-dir)`, `<Plug>(svn-blame-cycle)`, `<Plug>(svn-line-commit)`, `<Plug>(svn-update)`, `<Plug>(svn-revert)`, `<Plug>(svn-resolve)`, `<Plug>(svn-check-remote)`, `<Plug>(svn-help)`, `<Plug>(svn-hunk-next)`, `<Plug>(svn-hunk-prev)`, `<Plug>(svn-hunk-preview)`, `<Plug>(svn-hunk-reset)`, `<Plug>(svn-buffer-reset)`, `<Plug>(svn-signs-toggle)`.
 
 ## Workbench keys
 
@@ -166,6 +178,33 @@ Reverse merges leave local modifications for review; they are not committed auto
 - Uncommitted lines show `Uncommitted · local change`.
 - `gB` is configurable via `blame.keymap` (set to `nil`/`""` to disable); `:SvnLineCommit` remains available.
 
+## Signs
+
+Versioned files inside a working copy get gitsigns-style line signs:
+
+| Kind | Default glyph | Shown on |
+|---|---|---|
+| add | `│` | every added line |
+| change | `│` | every changed line |
+| delete | `~` | the line after a deleted block |
+| topdelete | `~` | line 1 for a deletion at the top |
+| changedelete | `~` | changed lines of a deletion-heavy hunk |
+
+BASE content is fetched once with `svn cat -r BASE` (keywords/eol-style translated, matching the checkout) and cached; typing recomputes hunks locally with `vim.diff`. BASE is re-fetched on focus, after plugin mutations (update/commit/revert/merge/resolve/add/rm) and via `:SvnSignsRefresh`.
+
+| Key (buffer-local) | Action |
+|---|---|
+| `]c` / `[c` | next / previous hunk (count supported, wraps) |
+| `<leader>gp` | preview the hunk under the cursor |
+| `<leader>gr` | reset the hunk under the cursor |
+| `<leader>gR` | reset the whole buffer to BASE |
+
+`<leader>gr` / `<leader>gR` reset is a buffer edit: save to apply, `u` to undo. SVN has no staging area, so there is no stage/unstage equivalent; use the workbench `R` for a real `svn revert`.
+
+`numhl` / `linehl` are off by default: `:SvnSigns numhl on`, `:SvnSigns linehl on`.
+
+Unversioned files, binary content and buffers over `signs.max_file_length` never show signs; `:SvnSignsRefresh` notifies the reason. For GBK files configure `fileencodings` to include `gbk` so the buffer and BASE compare as UTF-8.
+
 ## Conflicts
 
 Text conflicts open a merge tab:
@@ -181,7 +220,7 @@ Text conflicts open a merge tab:
 
 ## Integration notes
 
-- `vim-signify` (or any other sign provider) can stay enabled; opensvn.nvim does not register sign-column signs.
+- SVN line signs are built in. Git repositories are left to gitsigns.nvim; the two providers attach to different working-copy types.
 - If you use **lualine's winbar**, add the opensvn view filetypes to `disabled_filetypes.winbar` so the plugin's own winbar (search state, loading, key hints) stays visible:
   `svnworkbench`, `svnlog`, `svnlogdetail`, `svndiff`, `svncommit`, `svncommitmanifest`, `svnupdate`, `svnerror`, `svnhelp`.
   Log search state is also shown in the list header, so search remains usable even if your winbar overrides the plugin's.
@@ -201,6 +240,7 @@ Tests use plenary.nvim as a test-only dependency (`PLENARY_PATH`, default `~/.lo
 - No lock/unlock, switch/relocate, cleanup, branch/tag browsing, revision graph, image diffs, property-conflict UI, or externals grouping.
 - Reverse merge requires network access and a non-mixed working copy.
 - Whole-file blame on very large files is cached but the first run may take a moment.
+- No staging area: hunk/buffer reset edits the buffer (undo with `u`); it is not `svn revert`.
 - Windows is not explicitly tested.
 
 ## License

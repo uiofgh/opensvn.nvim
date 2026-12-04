@@ -11,9 +11,10 @@ CONTENTS                                                     *opensvn-contents*
   6. Log view ............................................|opensvn-log|
   7. Commit ..............................................|opensvn-commit|
   8. Blame ...............................................|opensvn-blame|
-  9. Conflicts ...........................................|opensvn-conflict|
- 10. Configuration .......................................|opensvn-config|
- 11. Notes ...............................................|opensvn-notes|
+  9. Signs ...............................................|opensvn-signs|
+ 10. Conflicts ...........................................|opensvn-conflict|
+ 11. Configuration .......................................|opensvn-config|
+ 12. Notes ...............................................|opensvn-notes|
 
 ==============================================================================
 1. INTRODUCTION                                                *opensvn-intro*
@@ -24,6 +25,7 @@ opensvn.nvim is an SVN TUI for Neovim built on Neovim 0.10+ features and the
   - a status workbench with selection, diff preview and targeted commits;
   - file/working-copy log browsing with reverse-merge;
   - blame virtual text;
+  - gitsigns-style line signs with hunk navigation, preview and reset;
   - update with streaming output;
   - conflict resolution using Neovim's native diff layout;
   - local revert, add and schedule-delete.
@@ -120,16 +122,28 @@ No global keymaps are created by default. View keymaps are buffer-local.
                                                            *:SvnCheckRemote*
 :SvnCheckRemote         Run `svn status -u` and report the remote change count.
 
+                                                               *:SvnSigns*
+:SvnSigns [signs|numhl|linehl] [on|off|toggle]
+                        Toggle sign layers in the current buffer. Without a
+                        layer, operates on the sign column itself.
+
+                                                         *:SvnSignsRefresh*
+:SvnSignsRefresh        Re-fetch BASE for the current buffer and redraw the
+                        signs; notifies why a buffer is skipped (unversioned,
+                        binary, undecodable, too large).
+
                                                                   *:SvnHelp*
 :SvnHelp [view]         Open the key-reference window. Without an argument the
                         full reference is shown; view is one of workbench,
-                        log, commit, blame, conflict.
+                        log, commit, blame, signs, conflict.
 
 Plug mappings:
   <Plug>(svn-workbench)   <Plug>(svn-log)       <Plug>(svn-log-repo)
   <Plug>(svn-log-dir)     <Plug>(svn-blame-cycle) <Plug>(svn-line-commit)
   <Plug>(svn-update)      <Plug>(svn-revert)    <Plug>(svn-resolve)
-  <Plug>(svn-check-remote) <Plug>(svn-help)
+  <Plug>(svn-check-remote) <Plug>(svn-help)     <Plug>(svn-hunk-next)
+  <Plug>(svn-hunk-prev)   <Plug>(svn-hunk-preview) <Plug>(svn-hunk-reset)
+  <Plug>(svn-buffer-reset) <Plug>(svn-signs-toggle)
 
 ==============================================================================
 5. WORKBENCH                                              *opensvn-workbench*
@@ -240,7 +254,29 @@ disable).
 invalidate the cache and refetch when blame is active.
 
 ==============================================================================
-9. CONFLICTS                                               *opensvn-conflict*
+9. SIGNS                                                      *opensvn-signs*
+
+Versioned files inside a working copy show line signs: add, change, delete,
+topdelete and changedelete. BASE is fetched once with `svn cat -r BASE` and
+cached; edits are diffed locally with vim.diff (no svn process per keystroke).
+BASE is re-fetched on FocusGained, after plugin mutations and via
+:SvnSignsRefresh.
+
+                                                          *opensvn-signs-keys*
+  ]c / [c        next / previous hunk (supports count, wraps around)
+  <leader>gp     preview the current hunk in a floating diff window
+  <leader>gr     reset the current hunk (buffer edit, undo with u)
+  <leader>gR     reset the whole buffer to BASE (buffer edit)
+
+  :SvnSigns [signs|numhl|linehl] [on|off|toggle]   layer toggles
+  :SvnSignsRefresh                                  re-fetch BASE and redraw
+
+signs.numhl and signs.linehl default to false. No staging area exists in
+SVN: reset edits the buffer only; use the workbench R for svn revert.
+Unversioned, binary and buffers over signs.max_file_length are skipped.
+
+==============================================================================
+10. CONFLICTS                                              *opensvn-conflict*
 
 Text conflicts open a merge tab:
 
@@ -260,7 +296,7 @@ Tree conflicts have no artifact files: the affected path is opened and the
 conflict can be marked resolved with `s` in the workbench (accept working).
 
 ==============================================================================
-10. CONFIGURATION                                            *opensvn-config*
+11. CONFIGURATION                                            *opensvn-config*
 
 >lua
   require("svn").setup {
@@ -269,10 +305,19 @@ conflict can be marked resolved with `s` in the workbench (accept working).
     status = { show_unversioned = true, show_ignored = false, refresh_on_write = true, debounce_ms = 300 },
     log = { page_size = 100, search_page_size = 500, search_max_windows = 5, auto_load = true },
     blame = { delay_ms = 150, max_width = 60, date_format = "%Y-%m-%d", excerpt_chars = 48, keymap = "gB" },
+    signs = {
+      enable = true,
+      delay_ms = 150,
+      max_file_length = 40000,
+      priority = 6,
+      numhl = false,
+      linehl = false,
+      glyphs = { add = "│", change = "│", delete = "~", topdelete = "~", changedelete = "~" },
+    },
     encoding = { fallback = { "gb18030", "gbk" }, binary = "placeholder" },
     commit = { message_history_size = 50 },
     update = { accept = "postpone", keep_output = false },
-    keymaps = { workbench = true, log = true, blame = true, commit = true },
+    keymaps = { workbench = true, log = true, blame = true, commit = true, signs = true },
     highlights = {},
   }
 <
@@ -281,15 +326,15 @@ Highlight groups are linked to standard groups and can be overridden through
 `highlights`.
 
 ==============================================================================
-11. NOTES                                                      *opensvn-notes*
+12. NOTES                                                      *opensvn-notes*
 
 Encoding: svn diff output is processed line by line. Valid UTF-8 is kept;
 otherwise GB18030/GBK are attempted; undecodable or binary lines show a
 placeholder. Commit messages are UTF-8. Locale variables are not overridden.
 
-Integration: opensvn.nvim does not register sign-column signs, so
-vim-signify or similar can stay enabled. SVN operations that write
-`.svn/wc.db` are covered by the user's FileWatcher suppression rules.
+Integration: SVN line signs are built in; Git repositories are left to
+gitsigns.nvim. SVN operations that write `.svn/wc.db` are covered by the
+user's FileWatcher suppression rules.
 
 If you use lualine's winbar, add the opensvn view filetypes to
 `disabled_filetypes.winbar` so the plugin's winbar (search/loading state) stays
