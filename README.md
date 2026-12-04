@@ -125,8 +125,11 @@ Inside any TUI view, `?` opens that view's key help. `:SvnHelp` (no argument) op
 | `R` | Revert selected (or current) local changes |
 | `s` | Mark the selected conflict resolved (`accept working`) |
 | `L` | Open the log view (working-copy scope) |
+| `P` | Open the parent working copy (e.g. nested `script` → outer `project`); repeats climb further |
 | `za` / `zc` / `zo` / `zM` / `zR` | Fold controls |
 | `?` / `q` | Help / close |
+
+Nested checkouts: `P` leaves the current working-copy root and opens the working copy that contains it. When the parent directory is not inside another working copy, the workbench notifies instead of switching.
 
 ## Log keys
 

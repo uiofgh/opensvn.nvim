@@ -166,9 +166,15 @@ preview on the right. Narrow terminals stack the diff below the list.
   R          revert selected/current local changes
   s          mark the selected conflict resolved (accept working)
   L          open the log view (working-copy scope)
+  P          open the parent working copy (nested checkouts; repeats climb)
   za/zc/zo/zM/zR  fold controls
   ?          help
   q          close
+
+`P` leaves the current working-copy root and opens the working copy that
+contains it (for example a nested `script` checkout inside an outer
+`project`). When the parent directory is not inside another working copy,
+the workbench notifies instead of switching.
 
 Status letters: M modified, A added, D deleted, R replaced, C conflicted,
 ? unversioned, ! missing, ~ obstructed. Property modifications show a `P`

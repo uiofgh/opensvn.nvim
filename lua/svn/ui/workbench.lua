@@ -477,6 +477,34 @@ local function toggle_fold(ctx, mode)
   render_list(ctx)
 end
 
+local function close_workbench(ctx)
+  if ctx.augroup then pcall(vim.api.nvim_del_augroup_by_id, ctx.augroup) end
+  if ctx.unsubscribe then ctx.unsubscribe() end
+  layout.close_view(VIEW)
+end
+
+local function ascend_wc(ctx)
+  local root = ctx.session.root
+  local parent = vim.fs.dirname(root)
+  if not parent or parent == root then
+    vim.notify("Already at the filesystem root", vim.log.levels.WARN, { title = "opensvn" })
+    return
+  end
+  session_mod.open(parent, function(err, sess)
+    if err or not sess then
+      vim.notify("No SVN working copy at parent: " .. parent, vim.log.levels.WARN, { title = "opensvn" })
+      return
+    end
+    if vim.uv.fs_realpath(sess.root) == vim.uv.fs_realpath(root) then
+      vim.notify("Already at the working copy root: " .. root, vim.log.levels.INFO, { title = "opensvn" })
+      return
+    end
+    close_workbench(ctx)
+    M.open_session(sess)
+    vim.notify("Working copy: " .. sess.root, vim.log.levels.INFO, { title = "opensvn" })
+  end)
+end
+
 local function setup_keymaps(ctx)
   local function map(lhs, fn, desc)
     vim.keymap.set("n", lhs, fn, { buffer = ctx.list_buf, silent = true, nowait = true, desc = desc })
@@ -539,12 +567,9 @@ local function setup_keymaps(ctx)
   map("L", function()
     require("svn.ui.log").open(ctx.session, { scope = "wc" })
   end, "Log")
+  map("P", function() ascend_wc(ctx) end, "Parent working copy")
   map("?", function() help.open "workbench" end, "Help")
-  map("q", function()
-    if ctx.augroup then pcall(vim.api.nvim_del_augroup_by_id, ctx.augroup) end
-    if ctx.unsubscribe then ctx.unsubscribe() end
-    layout.close_view(VIEW)
-  end, "Close")
+  map("q", function() close_workbench(ctx) end, "Close")
   map("<CR>", function()
     local item = current_item(ctx)
     if not item or item.kind ~= "entry" then return end
