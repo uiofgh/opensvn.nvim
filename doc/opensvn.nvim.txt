@@ -361,6 +361,8 @@ Highlight groups are linked to standard groups and can be overridden through
 Encoding: svn diff output is processed line by line. Valid UTF-8 is kept;
 otherwise GB18030/GBK are attempted; undecodable or binary lines show a
 placeholder. Commit messages are UTF-8. Locale variables are not overridden.
+SVN timestamps are stored in UTC; log rows and blame annotations are shown
+in local time.
 
 Integration: SVN line signs are built in; Git repositories are left to
 gitsigns.nvim. SVN operations that write `.svn/wc.db` are covered by the

@@ -163,7 +163,7 @@ Rows are marked so the distinction is visible even on muted colorschemes: `↑` 
 
 Search runs server-side with `svn log --search`, so it can find commits that are not loaded yet. It starts at HEAD and queries configurable revision windows (`log.search_page_size`, default 500); when nothing matches it automatically continues up to `log.search_max_windows` windows (default 5), and `l` searches further. Patterns use SVN glob syntax (`?`, `*`, `[abc]`), are case-insensitive, and match the author, date, commit message and changed paths. Matches are highlighted in the list, details and diff.
 
-History is queried from the repository URL from HEAD: the first page includes commits newer than your working copy's base revision (recall `u` updates, `r` only reloads). File/directory scopes only list revisions that touched that path; use `P` to reach the working-copy scope, or `L` in the workbench.
+History is queried from the repository URL from HEAD: the first page includes commits newer than your working copy's base revision (recall `u` updates, `r` only reloads). File/directory scopes only list revisions that touched that path; use `P` to reach the working-copy scope, or `L` in the workbench. SVN stores timestamps in UTC; log rows and blame annotations are converted to local time.
 
 Reverse merges leave local modifications for review; they are not committed automatically. On a mixed-revision working copy svn refuses to merge (`E195020`): update first.
 

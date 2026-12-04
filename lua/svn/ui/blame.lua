@@ -3,6 +3,7 @@ local blame_model = require "svn.model.blame"
 local log_model = require "svn.model.log"
 local config = require "svn.config"
 local buffer_util = require "svn.buffer"
+local time = require "svn.time"
 
 local M = {}
 
@@ -33,20 +34,7 @@ local function truncate_end(s, width)
 end
 
 function M.format_date(iso, fmt)
-  if not iso or iso == "" then return "" end
-  local y, mo, d, h, mi, s = iso:match "^(%d+)-(%d+)-(%d+)T(%d+):(%d+):(%d+)"
-  if not y then return iso:sub(1, 10) end
-  if not fmt or fmt == "%Y-%m-%d" then return iso:sub(1, 10) end
-  local epoch = os.time {
-    year = tonumber(y),
-    month = tonumber(mo),
-    day = tonumber(d),
-    hour = tonumber(h),
-    min = tonumber(mi),
-    sec = tonumber(s),
-    isdst = false,
-  }
-  return os.date(fmt, epoch)
+  return time.format(iso, fmt or "%Y-%m-%d")
 end
 
 function M.format(line, opts, message)

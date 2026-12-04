@@ -9,6 +9,7 @@ local cli = require "svn.cli"
 local diff = require "svn.diff"
 local log_model = require "svn.model.log"
 local config = require "svn.config"
+local time = require "svn.time"
 
 local M = {}
 
@@ -22,10 +23,7 @@ local action_hl = {
 }
 
 local function fmt_date(iso)
-  if not iso then return "" end
-  local d, t = iso:match "^(%d%d%d%d%-%d%d%-%d%d)T(%d%d:%d%d)"
-  if d then return d .. " " .. t end
-  return iso:sub(1, 16)
+  return time.format(iso, "%Y-%m-%d %H:%M")
 end
 
 ---Build revision rows, highlight marks and cursor line mappings.
