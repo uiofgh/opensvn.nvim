@@ -192,17 +192,18 @@ Scopes: `:SvnLog` from a file uses that file's history; `:SvnLogDir` (or
 `:SvnLog --dir`) uses the current file's directory; `:SvnLog --repo` uses the
 working-copy root. Inside an `svn:externals` checkout the external directory is
 its own working copy root, so `--repo` shows that external's history and
-directory scope works within it. `t` toggles between the path and the
-working-copy scope. `u` opens the parent directory's log; when the parent is
-outside the current working copy (nested checkouts) another working copy is
-discovered. `S` prompts for an arbitrary file/directory path.
+directory scope works within it. `P` climbs scope: from a file/directory log it
+first switches to the working-copy scope, then each further press opens the
+containing (parent) working copy (nested checkouts such as `project/script`);
+when no outer working copy exists it notifies. `S` prompts for an arbitrary
+file/directory path.
 
                                                            *opensvn-log-keys*
   j / k       navigate revisions (details and diff follow)
   <Tab>       cycle panes
   <CR>        focus details (from the revision list)
-  t           toggle path <-> working-copy scope (file or directory path)
-  u           parent directory log; discovers another working copy if needed
+  P           file/dir scope -> WC scope; WC scope -> parent working copy
+  u           update the working copy (streaming), then reload the log
   S           prompt for a file/directory path and open its log
   /           search the history (glob syntax, case-insensitive)
   c           clear the search and reload
@@ -212,6 +213,10 @@ discovered. `S` prompts for an arbitrary file/directory path.
   y           yank the revision
   r           reload (keeps an active search)
   ? / q       help / close
+
+Rows are color-coded: the working copy's base revision uses `SvnLogBase`;
+revisions newer than the base (remote commits not yet updated) use
+`SvnLogRemote`. The winbar shows the loaded range and `base r<N>`.
 
 Search runs server-side with `svn log --search`: it matches the author, date,
 commit message text and changed paths. Patterns use SVN glob syntax (`?`,

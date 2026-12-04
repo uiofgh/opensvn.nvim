@@ -28,14 +28,21 @@ local function fmt_date(iso)
   return iso:sub(1, 16)
 end
 
-function M.build_rows(revisions, width)
-  local rows = {}
+function M.build_rows(revisions, width, base_rev)
+  local rows, marks = {}, {}
   for _, r in ipairs(revisions) do
     local msg = (r.message or ""):gsub("%s+", " ")
     local row = ("r%-6d %-10s %s  %s"):format(r.revision, (r.author or "?"):sub(1, 10), fmt_date(r.date), msg)
     rows[#rows + 1] = render.truncate_middle(row, width)
+    if base_rev then
+      if r.revision == base_rev then
+        marks[#marks + 1] = { line = #rows, group = "SvnLogBase" }
+      elseif r.revision > base_rev then
+        marks[#marks + 1] = { line = #rows, group = "SvnLogRemote" }
+      end
+    end
   end
-  return rows
+  return rows, marks
 end
 
 function M.detail(rev)
@@ -117,7 +124,8 @@ local function update_winbar(ctx)
     local bottom = ctx.revisions[#ctx.revisions].revision
     range = top == bottom and (" · r" .. top) or (" · r" .. top .. ".." .. bottom)
   end
-  render.winbar(ctx.list_win, ("SVN log · %s%s%s%s%s · ? help"):format(scope, range, search, loading, busy))
+  local base = ctx.session.revision and (" · base r" .. ctx.session.revision) or ""
+  render.winbar(ctx.list_win, ("SVN log · %s%s%s%s%s%s · ? help"):format(scope, range, base, search, loading, busy))
   if ctx.details_win and vim.api.nvim_win_is_valid(ctx.details_win) then
     render.winbar(ctx.details_win, "commit details · ? help")
   end
@@ -165,7 +173,7 @@ end
 local function render_list(ctx)
   if not vim.api.nvim_buf_is_valid(ctx.list_buf) then return end
   local width = vim.api.nvim_win_get_width(ctx.list_win)
-  local body = M.build_rows(ctx.revisions, width)
+  local body, body_marks = M.build_rows(ctx.revisions, width, ctx.session.revision)
   if #body == 0 then
     if ctx.search_query then
       if ctx.loading then
@@ -181,13 +189,16 @@ local function render_list(ctx)
     else
       body = { ctx.loading and "Loading revisions…" or "No log entries" }
     end
+    body_marks = {}
   end
   local lines = { list_header(ctx) }
   for _, l in ipairs(body) do table.insert(lines, l) end
   ctx.list_offset = 1
+  local highlights = { { line = 0, group = "SvnHeader" } }
+  for _, h in ipairs(body_marks) do table.insert(highlights, h) end
   render.set_buffer(ctx.list_buf, {
     lines = lines,
-    highlights = { { line = 0, group = "SvnHeader" } },
+    highlights = highlights,
   })
   update_winbar(ctx)
   if #lines > 0 then
@@ -501,49 +512,85 @@ local function set_target(ctx, cb)
   end
 end
 
-local function toggle_scope(ctx)
-  if not ctx.file_path then
-    vim.notify("File scope is unavailable (open the log from a file buffer)", vim.log.levels.WARN, { title = "opensvn" })
-    return
-  end
-  ctx.scope = ctx.scope == "file" and "wc" or "file"
-  vim.notify("Log scope: " .. M.scope_label(ctx), vim.log.levels.INFO, { title = "opensvn" })
+local function switch_to_wc(ctx)
+  ctx.scope = "wc"
+  vim.notify("Log scope: WC", vim.log.levels.INFO, { title = "opensvn" })
   set_target(ctx, function() reload(ctx) end)
-end
-
-local function current_base_path(ctx)
-  if ctx.scope == "wc" then return ctx.session.root end
-  return ctx.file_path or ctx.session.root
 end
 
 local function open_path_log(session, path)
   M.open(session, { scope = "file", file_path = path })
 end
 
-local function ascend_scope(ctx)
-  local base = current_base_path(ctx)
-  local parent = vim.fs.dirname(base)
-  if not parent or parent == base then
+local function ascend_wc(ctx)
+  local root = ctx.session.root
+  local parent = vim.fs.dirname(root)
+  if not parent or parent == root then
     vim.notify("Already at the filesystem root", vim.log.levels.WARN, { title = "opensvn" })
     return
   end
-  local root = ctx.session.root
-  local prefix = root:sub(-1) == "/" and root or (root .. "/")
-  if parent == root or parent:sub(1, #prefix) == prefix then
-    open_path_log(ctx.session, parent)
-    return
-  end
   require("svn.session").open(parent, function(err, sess)
-    if err then
+    if err or not sess then
       vim.notify("No SVN working copy at parent: " .. parent, vim.log.levels.WARN, { title = "opensvn" })
       return
     end
-    open_path_log(sess, parent)
+    if vim.uv.fs_realpath(sess.root) == vim.uv.fs_realpath(root) then
+      vim.notify("Already at the working copy root: " .. root, vim.log.levels.INFO, { title = "opensvn" })
+      return
+    end
+    M.open(sess, { scope = "wc" })
+    vim.notify("Working copy: " .. sess.root, vim.log.levels.INFO, { title = "opensvn" })
+  end)
+end
+
+local function log_up(ctx)
+  if ctx.scope == "wc" then
+    ascend_wc(ctx)
+  else
+    switch_to_wc(ctx)
+  end
+end
+
+local function do_update(ctx)
+  if ctx.session.busy then
+    vim.notify("Another SVN operation is in progress", vim.log.levels.WARN, { title = "opensvn" })
+    return
+  end
+  local output = output_ui.open "svn update"
+  actions.update(ctx.session, {
+    accept = config.get().update.accept,
+    on_output = function(data, stderr) output.append(data, stderr) end,
+  }, function(res)
+    if res.code ~= 0 then
+      output.append("\nupdate failed\n", true)
+      local hint = "Update failed. Check the output or run svn update in a terminal."
+      if (res.stderr or ""):find("E195020", 1, true) then
+        hint = "Mixed-revision working copy or merge in progress. Update from the root and retry."
+      end
+      error_ui.show(res, hint)
+      return
+    end
+    ctx.session:refresh(function()
+      reload(ctx)
+      require("svn.ui.workbench").refresh_if_open()
+      local conflicts = 0
+      for _, e in ipairs(ctx.session.entries) do
+        if e.item == "conflicted" or e.tree_conflicted then conflicts = conflicts + 1 end
+      end
+      if conflicts > 0 then
+        vim.notify(("Update produced %d conflict(s) · resolve in the workbench"):format(conflicts), vim.log.levels.WARN, { title = "opensvn" })
+      else
+        vim.notify(("Updated · r%d"):format(ctx.session.revision or 0), vim.log.levels.INFO, { title = "opensvn" })
+      end
+      if not config.get().update.keep_output then
+        vim.defer_fn(function() output.close() end, 1500)
+      end
+    end)
   end)
 end
 
 local function prompt_scope(ctx)
-  local base = current_base_path(ctx)
+  local base = ctx.scope == "wc" and ctx.session.root or (ctx.file_path or ctx.session.root)
   vim.ui.input({ prompt = "Open log for path: ", default = base }, function(input)
     if input == nil then return end
     input = vim.trim(input)
@@ -570,7 +617,7 @@ local function handle_merge_result(ctx, res, out, label)
   if res.code ~= 0 then
     local hint = "Merge failed. Review the output; update the working copy if it is mixed-revision."
     if (res.stderr or ""):find("E195020", 1, true) then
-      hint = "Working copy is mixed-revision. Run update (u) in the workbench, then retry."
+      hint = "Working copy is mixed-revision. Run update (u) in the log or workbench, then retry."
     elseif (res.stderr or ""):find("E155007", 1, true) then
       hint = "The working copy root changed. Restart the log view from :Svn."
     end
@@ -649,7 +696,8 @@ local function setup_keymaps(ctx)
     map(buf, "?", function() help.open "log" end, "Help")
     map(buf, "/", function() prompt_search(ctx) end, "Search log")
     map(buf, "c", function() clear_search(ctx) end, "Clear search")
-    map(buf, "u", function() ascend_scope(ctx) end, "Log for parent directory")
+    map(buf, "u", function() do_update(ctx) end, "Update working copy")
+    map(buf, "P", function() log_up(ctx) end, "WC scope / parent working copy")
     map(buf, "S", function() prompt_scope(ctx) end, "Open log for path")
     map(buf, "q", close, "Close")
     map(buf, "R", function() merge_rev(ctx) end, "Reverse-merge revision")
@@ -663,7 +711,6 @@ local function setup_keymaps(ctx)
   end
   common(ctx.list_buf)
   map(ctx.list_buf, "<CR>", function() vim.api.nvim_set_current_win(ctx.details_win) end, "Focus details")
-  map(ctx.list_buf, "t", function() toggle_scope(ctx) end, "Toggle scope")
   map(ctx.list_buf, "l", function() load_more(ctx) end, "Load older revisions")
   map(ctx.list_buf, "r", function() reload(ctx) end, "Reload")
   map(ctx.list_buf, "<Tab>", function() layout.focus_cycle(panes) end, "Cycle panes")

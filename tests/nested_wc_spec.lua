@@ -14,7 +14,7 @@ describe("nested working copies", function()
     vim.cmd "silent! only"
   end)
 
-  it("ascends from a nested checkout into the parent working copy log", function()
+  it("opens the parent working copy log with P", function()
     local env = helpers.create_repo()
     vim.fn.mkdir(env.wc .. "/project", "p")
     vim.fn.mkdir(env.wc .. "/script", "p")
@@ -37,7 +37,7 @@ describe("nested working copies", function()
     assert.is_true(helpers.wait_for(function() return done end))
     assert.are.equal(vim.uv.fs_realpath(script_wc), vim.uv.fs_realpath(s.root))
 
-    require("svn.ui.log").open(s, { scope = "file", file_path = script_wc })
+    require("svn.ui.log").open(s, { scope = "wc" })
     local view = layout.valid "log"
     assert.is_truthy(view)
     local ctx = view.ctx
@@ -45,7 +45,7 @@ describe("nested working copies", function()
 
     local invoked = false
     for _, m in ipairs(vim.api.nvim_buf_get_keymap(ctx.list_buf, "n")) do
-      if m.lhs == "u" and m.callback then
+      if m.lhs == "P" and m.callback then
         m.callback()
         invoked = true
         break
@@ -55,12 +55,14 @@ describe("nested working copies", function()
 
     local ascended = helpers.wait_for(function()
       local v = layout.valid "log"
-      return v and v.ctx and v.ctx.session and vim.uv.fs_realpath(v.ctx.session.root) == vim.uv.fs_realpath(project_wc)
+      return v
+        and v.ctx
+        and v.ctx.session
+        and v.ctx.scope == "wc"
+        and vim.uv.fs_realpath(v.ctx.session.root) == vim.uv.fs_realpath(project_wc)
     end)
     assert.is_true(ascended)
     local new_ctx = layout.valid("log").ctx
-    assert.are.equal(vim.uv.fs_realpath(project_wc), vim.uv.fs_realpath(new_ctx.file_path))
-    assert.are.equal("dir", new_ctx.path_kind)
     assert.is_true(helpers.wait_for(function() return #new_ctx.revisions > 0 end))
   end)
 end)

@@ -139,7 +139,7 @@ describe("ui smoke", function()
     if not ok then error(err) end
   end)
 
-  it("ascends from a directory log to its parent directory", function()
+  it("switches a directory log to the working-copy scope with P", function()
     vim.fn.mkdir(env.wc .. "/sub", "p")
     vim.fn.writefile({ "s" }, env.wc .. "/sub/s.txt")
     helpers.sh({ "svn", "add", "sub" }, { cwd = env.wc })
@@ -149,24 +149,21 @@ describe("ui smoke", function()
     assert.is_truthy(view)
     local ctx = view.ctx
     assert.is_true(helpers.wait_for(function() return #ctx.revisions > 0 end))
+    assert.are.equal("file", ctx.scope)
     local invoked = false
     for _, m in ipairs(vim.api.nvim_buf_get_keymap(ctx.list_buf, "n")) do
-      if m.lhs == "u" and m.callback then
+      if m.lhs == "P" and m.callback then
         m.callback()
         invoked = true
         break
       end
     end
     assert.is_true(invoked)
-    local ascended = helpers.wait_for(function()
+    local switched = helpers.wait_for(function()
       local v = layout.valid "log"
-      return v
-        and v.ctx
-        and v.ctx.file_path
-        and v.ctx.path_kind == "dir"
-        and vim.uv.fs_realpath(v.ctx.file_path) == vim.uv.fs_realpath(env.wc)
+      return v and v.ctx and v.ctx.scope == "wc" and v.ctx.target_url == sess.url
     end)
-    assert.is_true(ascended)
+    assert.is_true(switched)
     local new_ctx = layout.valid("log").ctx
     assert.is_true(helpers.wait_for(function() return #new_ctx.revisions > 0 end))
   end)

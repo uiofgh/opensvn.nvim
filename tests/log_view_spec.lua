@@ -49,6 +49,97 @@ describe("log_view remote history", function()
     assert.is_true(helpers.wait_for(function() return view.ctx and #view.ctx.revisions > 0 end))
     assert.are.equal(2, view.ctx.revisions[1].revision)
   end)
+
+  it("P switches a file log to the working-copy scope", function()
+    local env = helpers.create_repo()
+    vim.fn.writefile({ "a" }, env.wc .. "/a.txt")
+    helpers.sh({ "svn", "add", "a.txt" }, { cwd = env.wc })
+    helpers.sh({ "svn", "commit", "-q", "-m", "r1" }, { cwd = env.wc })
+    helpers.sh({ "svn", "update", "-q" }, { cwd = env.wc })
+    local done, sess = false, nil
+    session.open(env.wc .. "/a.txt", function(_, s)
+      sess = s
+      done = true
+    end)
+    assert.is_true(helpers.wait_for(function() return done end))
+    logview.open(sess, { scope = "file", file_path = env.wc .. "/a.txt" })
+    local view = layout.valid "log"
+    assert.is_truthy(view and view.ctx)
+    assert.is_true(helpers.wait_for(function() return #view.ctx.revisions > 0 end))
+    assert.are.equal("file", view.ctx.scope)
+    vim.api.nvim_set_current_win(view.ctx.list_win)
+    vim.api.nvim_feedkeys("P", "x", false)
+    assert.is_true(helpers.wait_for(function()
+      return view.ctx.scope == "wc" and view.ctx.target_url == sess.url and #view.ctx.revisions > 0
+    end))
+  end)
+
+  it("P from the WC scope opens the parent working copy", function()
+    local env = helpers.create_repo()
+    vim.fn.writefile({ "a" }, env.wc .. "/a.txt")
+    helpers.sh({ "svn", "add", "a.txt" }, { cwd = env.wc })
+    helpers.sh({ "svn", "commit", "-q", "-m", "r1" }, { cwd = env.wc })
+    helpers.sh({ "svn", "update", "-q" }, { cwd = env.wc })
+    vim.fn.mkdir(env.wc .. "/project", "p")
+    local nested = env.wc .. "/project/script"
+    helpers.sh({ "svn", "checkout", "-q", env.url, nested })
+    local done, inner = false, nil
+    session.open(nested, function(_, s)
+      inner = s
+      done = true
+    end)
+    assert.is_true(helpers.wait_for(function() return done end))
+    logview.open(inner, { scope = "wc" })
+    local view = layout.valid "log"
+    assert.is_truthy(view and view.ctx)
+    assert.is_true(helpers.wait_for(function() return #view.ctx.revisions > 0 end))
+    vim.api.nvim_set_current_win(view.ctx.list_win)
+    vim.api.nvim_feedkeys("P", "x", false)
+    assert.is_true(helpers.wait_for(function()
+      local v = layout.valid "log"
+      return v
+        and v.ctx
+        and v.ctx.session
+        and v.ctx.scope == "wc"
+        and vim.uv.fs_realpath(v.ctx.session.root) == vim.uv.fs_realpath(env.wc)
+    end))
+  end)
+
+  it("u updates the working copy and reloads the log", function()
+    local env = helpers.create_repo()
+    vim.fn.writefile({ "a" }, env.wc .. "/a.txt")
+    helpers.sh({ "svn", "add", "a.txt" }, { cwd = env.wc })
+    helpers.sh({ "svn", "commit", "-q", "-m", "r1" }, { cwd = env.wc })
+    helpers.sh({ "svn", "update", "-q" }, { cwd = env.wc })
+    local wc2 = env.dir .. "/wc2"
+    helpers.sh({ "svn", "checkout", "-q", env.url, wc2 })
+    vim.fn.writefile({ "remote" }, wc2 .. "/a.txt")
+    helpers.sh({ "svn", "commit", "-q", "-m", "r2 remote" }, { cwd = wc2 })
+    local done, sess = false, nil
+    session.open(env.wc, function(_, s)
+      sess = s
+      done = true
+    end)
+    assert.is_true(helpers.wait_for(function() return done end))
+    assert.are.equal(1, sess.revision)
+    logview.open(sess, { scope = "wc" })
+    local view = layout.valid "log"
+    assert.is_truthy(view and view.ctx)
+    assert.is_true(helpers.wait_for(function()
+      return view.ctx.revisions[1] and view.ctx.revisions[1].revision == 2
+    end))
+    vim.api.nvim_set_current_win(view.ctx.list_win)
+    vim.api.nvim_feedkeys("u", "x", false)
+    assert.is_true(helpers.wait_for(function() return sess.revision == 2 end, 15000))
+    assert.is_true(helpers.wait_for(function()
+      local v = layout.valid "log"
+      return v
+        and v.ctx
+        and v.ctx.session.revision == 2
+        and v.ctx.revisions[1]
+        and v.ctx.revisions[1].revision == 2
+    end, 15000))
+  end)
 end)
 
 describe("log_view", function()
@@ -59,6 +150,19 @@ describe("log_view", function()
     assert.is_truthy(rows[1]:find("r12", 1, true))
     assert.is_truthy(rows[1]:find("u", 1, true))
     assert.is_truthy(rows[1]:find("2026-12-01", 1, true))
+  end)
+
+  it("color-marks the base revision and newer remote rows", function()
+    local rows, marks = logview.build_rows({
+      { revision = 3, author = "a", date = "2026-12-01T00:00:00Z", message = "r3" },
+      { revision = 2, author = "a", date = "2026-12-01T00:00:00Z", message = "r2" },
+      { revision = 1, author = "a", date = "2026-12-01T00:00:00Z", message = "r1" },
+    }, 80, 2)
+    assert.are.equal(3, #rows)
+    assert.are.same({
+      { line = 1, group = "SvnLogRemote" },
+      { line = 2, group = "SvnLogBase" },
+    }, marks)
   end)
 
   it("builds detail lines with message and paths", function()

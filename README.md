@@ -34,8 +34,8 @@ With lazy.nvim from GitHub:
   cmd = { "Svn", "SvnLog", "SvnBlame", "SvnUpdate", "SvnRevert", "SvnResolve", "SvnCheckRemote" },
   keys = {
     { "<leader>gv", "<cmd>Svn<cr>", desc = "SVN workbench" },
-    { "<leader>gl", "<cmd>SvnLog<cr>", desc = "SVN log (file)" },
-    { "<leader>gL", "<cmd>SvnLog --repo<cr>", desc = "SVN log (WC/external root)" },
+    { "<leader>gl", "<cmd>SvnLog --repo<cr>", desc = "SVN log (WC/external root)" },
+    { "<leader>gL", "<cmd>SvnLog<cr>", desc = "SVN log (file)" },
     { "<leader>gD", "<cmd>SvnLogDir<cr>", desc = "SVN log (current directory)" },
     { "<leader>gb", "<cmd>SvnBlame<cr>", desc = "SVN blame cycle" },
     { "<leader>gu", "<cmd>SvnUpdate<cr>", desc = "SVN update" },
@@ -141,14 +141,14 @@ Log scopes:
 - `:SvnLogDir` / `:SvnLog --dir` → history of the current file's directory (or a given directory).
 - `:SvnLog --repo` (or `L` in the workbench) → the working-copy root history.
 - Opened inside an `svn:externals` checkout, the working copy is the **external directory itself** (SVN reports it as its own WC root), so `--repo` gives that external's history and directory scope works within it.
-- `u` walks up one directory per press; if the parent belongs to a different working copy (common with nested checkouts such as `project/script`), that working copy is discovered and its log opens. `S` prompts for an arbitrary path to switch scopes, including back down to a child checkout.
+- `P` climbs scope: in a file/directory log it first switches to the current working-copy scope, then each further press opens the containing (parent) working copy — common with nested checkouts such as `project/script`. When no outer working copy exists it notifies. `S` prompts for an arbitrary path to switch scopes, including back down to a child checkout.
 
 | Key | Action |
 |---|---|
 | `j` / `k` | Navigate revisions; details and diff follow |
 | `Tab` / `<S-Tab>` | Cycle panes |
-| `t` | Toggle path ↔ working-copy scope (file or directory path) |
-| `u` | Open the parent directory's log; discovers another working copy when the parent is outside the current one (e.g. nested checkouts) |
+| `P` | File/dir scope → working-copy scope; working-copy scope → parent working copy |
+| `u` | Update the working copy (streaming), then reload the log |
 | `S` | Prompt for a path and open its log (file or directory, any working copy) |
 | `/` | Search the history (glob syntax; matches author, date, message and changed paths) |
 | `c` | Clear the search and reload |
@@ -159,9 +159,11 @@ Log scopes:
 | `r` | Reload (keeps an active search) |
 | `?` / `q` | Help / close |
 
+Rows are color-coded: the working copy's base revision uses `SvnLogBase`, and revisions newer than the base (remote commits you have not updated to) use `SvnLogRemote`. The winbar shows the loaded range plus `base r<N>`.
+
 Search runs server-side with `svn log --search`, so it can find commits that are not loaded yet. It starts at HEAD and queries configurable revision windows (`log.search_page_size`, default 500); when nothing matches it automatically continues up to `log.search_max_windows` windows (default 5), and `l` searches further. Patterns use SVN glob syntax (`?`, `*`, `[abc]`), are case-insensitive, and match the author, date, commit message and changed paths. Matches are highlighted in the list, details and diff.
 
-History is queried from the repository URL from HEAD: the first page includes commits newer than your working copy's base revision, and the winbar shows the loaded range (`r<newest>..r<oldest>`). After someone commits remotely, press `r` to reload. File/directory scopes only list revisions that touched that path; use `L` in the workbench or `:SvnLog --repo` for whole-working-copy history.
+History is queried from the repository URL from HEAD: the first page includes commits newer than your working copy's base revision (recall `u` updates, `r` only reloads). File/directory scopes only list revisions that touched that path; use `P` to reach the working-copy scope, or `L` in the workbench.
 
 Reverse merges leave local modifications for review; they are not committed automatically. On a mixed-revision working copy svn refuses to merge (`E195020`): update first.
 
