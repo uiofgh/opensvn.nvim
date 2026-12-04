@@ -1,8 +1,19 @@
 local cli = require "svn.cli"
 local xml = require "svn.xml"
 local log_model = require "svn.model.log"
+local signs = require "svn.signs"
 
 local M = {}
+
+local function invalidate_files(session, paths)
+  for _, p in ipairs(paths or {}) do
+    signs.invalidate { path = session.root .. "/" .. p }
+  end
+end
+
+local function invalidate_wc(session)
+  signs.invalidate { root = session.root }
+end
 
 local function tempfile()
   return vim.fn.tempname()
@@ -25,12 +36,14 @@ function M.add(session, paths, cb)
   local targets = write_targets(paths)
   session:run_mutation({ "add", "--depth", "empty", "--targets", targets }, nil, function(res)
     cleanup(targets)
+    if res.code == 0 then invalidate_files(session, paths) end
     if cb then cb(res) end
   end)
 end
 
 function M.add_recursive(session, path, cb)
   session:run_mutation({ "add", "--", path }, nil, function(res)
+    if res.code == 0 then invalidate_wc(session) end
     if cb then cb(res) end
   end)
 end
@@ -39,6 +52,7 @@ function M.remove(session, paths, cb)
   local targets = write_targets(paths)
   session:run_mutation({ "rm", "--targets", targets }, nil, function(res)
     cleanup(targets)
+    if res.code == 0 then invalidate_files(session, paths) end
     if cb then cb(res) end
   end)
 end
@@ -47,12 +61,14 @@ function M.revert(session, paths, cb)
   local targets = write_targets(paths)
   session:run_mutation({ "revert", "--depth", "empty", "--targets", targets }, nil, function(res)
     cleanup(targets)
+    if res.code == 0 then invalidate_files(session, paths) end
     if cb then cb(res) end
   end)
 end
 
 function M.resolve(session, path, accept, cb)
   session:run_mutation({ "resolve", "--accept", accept, "--", path }, nil, function(res)
+    if res.code == 0 then invalidate_files(session, { path }) end
     if cb then cb(res) end
   end)
 end
@@ -78,6 +94,7 @@ function M.commit(session, paths, message, cb)
       if cb then cb(res) end
       return
     end
+    invalidate_files(session, paths)
     local existing
     for _, p in ipairs(paths) do
       if vim.uv.fs_stat(session.root .. "/" .. p) then
@@ -123,6 +140,7 @@ function M.update(session, opts, cb)
     if res.code == 0 then
       session.remote_count = 0
       session.remote_checked_at = nil
+      invalidate_wc(session)
     end
     if cb then cb(res) end
   end)
@@ -143,6 +161,7 @@ function M.merge_rev(session, rev, opts, cb)
     end,
   }, function(res)
     res.output = table.concat(output)
+    if res.code == 0 then invalidate_wc(session) end
     if cb then cb(res) end
   end)
 end
@@ -173,6 +192,7 @@ function M.merge_file(session, rev, repo_path, opts, cb)
     end,
   }, function(res)
     res.output = table.concat(output)
+    if res.code == 0 then invalidate_wc(session) end
     if cb then cb(res) end
   end)
 end

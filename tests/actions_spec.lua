@@ -210,4 +210,27 @@ describe("actions", function()
     assert.are.equal(1, #revs)
     assert.are.equal(2, revs[1].revision)
   end)
+
+  it("invalidates signs after successful mutations", function()
+    local env = helpers.create_repo()
+    vim.fn.writefile({ "a" }, env.wc .. "/a.txt")
+    helpers.sh({ "svn", "add", "a.txt" }, { cwd = env.wc })
+    helpers.sh({ "svn", "commit", "-q", "-m", "base" }, { cwd = env.wc })
+    helpers.sh({ "svn", "update", "-q" }, { cwd = env.wc })
+    vim.fn.writefile({ "changed" }, env.wc .. "/a.txt")
+    local s = open_session(env.wc)
+    local signs = require "svn.signs"
+    local orig = signs.invalidate
+    local got = {}
+    signs.invalidate = function(opts) table.insert(got, opts) end
+    local done = false
+    actions.revert(s, { "a.txt" }, function(res)
+      assert.are.equal(0, res.code)
+      done = true
+    end)
+    assert.is_true(helpers.wait_for(function() return done end))
+    signs.invalidate = orig
+    assert.is_true(#got > 0)
+    assert.are.equal(vim.uv.fs_realpath(env.wc .. "/a.txt"), got[1].path)
+  end)
 end)
