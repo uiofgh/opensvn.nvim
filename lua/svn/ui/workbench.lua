@@ -158,7 +158,15 @@ local function refresh(ctx)
 end
 
 local function set_diff(ctx, lines, highlights)
-  render.set_buffer(ctx.diff_buf, { lines = lines, highlights = highlights or {} })
+  -- svn can report multi-line stderr; never pass a line containing "\n" to
+  -- nvim_buf_set_lines.
+  local flat = {}
+  for _, l in ipairs(lines) do
+    for _, part in ipairs(vim.split(l or "", "\n", { plain = true })) do
+      table.insert(flat, part)
+    end
+  end
+  render.set_buffer(ctx.diff_buf, { lines = flat, highlights = highlights or {} })
 end
 
 function M.preview(ctx, entry)
@@ -197,7 +205,9 @@ function M.preview(ctx, entry)
   actions.diff_path(ctx.session, entry.path, function(res)
     if stale() then return end
     if res.code ~= 0 then
-      set_diff(ctx, { "Diff failed: " .. vim.trim(res.stderr or "") })
+      local lines = { "Diff failed" }
+      vim.list_extend(lines, render.split_lines(vim.trim(res.stderr or "")))
+      set_diff(ctx, lines)
       return
     end
     if res.stdout == "" then

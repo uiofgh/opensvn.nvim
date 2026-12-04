@@ -278,7 +278,9 @@ local function fetch_diff(ctx, rev, repo_path)
     if not ctx.current_rev or ctx.current_rev.revision ~= rev or ctx.selected_path ~= repo_path then return end
     local built
     if res.code ~= 0 then
-      built = { lines = { "Diff failed: " .. vim.trim(res.stderr or "") } }
+      local lines = { "Diff failed" }
+      vim.list_extend(lines, render.split_lines(vim.trim(res.stderr or "")))
+      built = { lines = lines }
     elseif res.stdout == "" then
       built = { lines = { "No diff (property-only change or binary)." } }
     else

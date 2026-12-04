@@ -28,6 +28,28 @@ describe("workbench.build_list", function()
   end)
 end)
 
+describe("workbench preview errors", function()
+  it("splits multi-line svn errors into separate buffer lines", function()
+    local render = require "svn.ui.render"
+    local actions = require "svn.actions"
+    local orig = actions.diff_path
+    actions.diff_path = function(_, _, cb)
+      cb { code = 1, stderr = "first line\nsecond line", stdout = "" }
+    end
+    local buf = render.scratch("preview-error", { readonly = true })
+    local ctx = { diff_buf = buf, preview_gen = 0 }
+    local ok, err = pcall(workbench.preview, ctx, { path = "a.c", item = "modified" })
+    actions.diff_path = orig
+    assert.is_true(ok, tostring(err))
+    local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
+    for _, l in ipairs(lines) do assert.is_nil(l:find("\n", 1, true)) end
+    local text = table.concat(lines, "\n")
+    assert.is_truthy(text:find("first line", 1, true))
+    assert.is_truthy(text:find("second line", 1, true))
+    vim.api.nvim_buf_delete(buf, { force = true })
+  end)
+end)
+
 describe("workbench parent working copy", function()
   if not helpers.has_svn() then
     pending "svn/svnadmin not available"
