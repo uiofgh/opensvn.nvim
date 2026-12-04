@@ -231,6 +231,14 @@ local function debounce(st, field, delay, fn)
   end))
 end
 
+---Apply a pending debounced recompute immediately, so actions taken right
+---after typing see the current hunks instead of the previous frame's.
+local function flush_pending(st)
+  if not st.text_timer then return end
+  st.text_timer:stop()
+  recompute(st)
+end
+
 local function load_base(st, cb)
   if not vim.api.nvim_buf_is_valid(st.buf) then return end
   local cfg = config.get()
@@ -421,13 +429,25 @@ function M.install()
   end
 end
 
-function M.nav_hunk(buf, dir, count)  buf = resolve_buf(buf)
+local function window_for(buf)
+  local win = vim.api.nvim_get_current_win()
+  if vim.api.nvim_win_get_buf(win) == buf then return win end
+  return vim.fn.bufwinid(buf)
+end
+
+function M.nav_hunk(buf, dir, count)
+  buf = resolve_buf(buf)
   local st = states[buf]
-  if not st or #st.mark_lines == 0 then
+  if not st then
     notify("No hunks", vim.log.levels.INFO)
     return
   end
-  local win = vim.fn.bufwinid(buf)
+  flush_pending(st)
+  if #st.mark_lines == 0 then
+    notify("No hunks", vim.log.levels.INFO)
+    return
+  end
+  local win = window_for(buf)
   if win == -1 then return end
   local cursor = vim.api.nvim_win_get_cursor(win)[1]
   local steps = math.max(1, count or 1)
@@ -457,9 +477,19 @@ function M.nav_hunk(buf, dir, count)  buf = resolve_buf(buf)
 end
 
 local function cursor_line(buf)
-  local win = vim.fn.bufwinid(buf)
-  if win == -1 then win = vim.api.nvim_get_current_win() end
+  local win = window_for(buf)
+  if win == -1 then return 1 end
   return vim.api.nvim_win_get_cursor(win)[1]
+end
+
+local function no_hunk_notice(st, line)
+  local nearest
+  for _, l in ipairs(st.mark_lines) do
+    if not nearest or math.abs(l - line) < math.abs(nearest - line) then nearest = l end
+  end
+  local msg = ("No hunk at cursor · line %d"):format(line)
+  if nearest then msg = msg .. (", nearest sign line %d"):format(nearest) end
+  notify(msg, vim.log.levels.INFO)
 end
 
 local function hunk_at(st, line)
@@ -478,13 +508,19 @@ end
 function M.preview_hunk(buf)
   buf = resolve_buf(buf)
   local st = states[buf]
-  if not st or st.base_state ~= "ready" or not st.cur then
+  if not st then
     notify("Hunk preview is unavailable for this buffer", vim.log.levels.INFO)
     return
   end
-  local h = hunk_at(st, cursor_line(buf))
+  if st.base_state == "ready" then flush_pending(st) end
+  if st.base_state ~= "ready" or not st.cur then
+    notify("Hunk preview is unavailable for this buffer", vim.log.levels.INFO)
+    return
+  end
+  local line = cursor_line(buf)
+  local h = hunk_at(st, line)
   if not h then
-    notify("No hunk at cursor", vim.log.levels.INFO)
+    no_hunk_notice(st, line)
     return
   end
   local name = vim.api.nvim_buf_get_name(buf)
@@ -511,10 +547,13 @@ end
 function M.reset_hunk(buf)
   buf = resolve_buf(buf)
   local st = states[buf]
-  if not st or not reset_ready(st) then return end
-  local h = hunk_at(st, cursor_line(buf))
+  if not st then return end
+  flush_pending(st)
+  if not reset_ready(st) then return end
+  local line = cursor_line(buf)
+  local h = hunk_at(st, line)
   if not h then
-    notify("No hunk at cursor", vim.log.levels.INFO)
+    no_hunk_notice(st, line)
     return
   end
   local edit = M.hunk_edit(h, st.base)
@@ -527,7 +566,9 @@ end
 function M.reset_buffer(buf)
   buf = resolve_buf(buf)
   local st = states[buf]
-  if not st or not reset_ready(st) then return end
+  if not st then return end
+  flush_pending(st)
+  if not reset_ready(st) then return end
   new_undo_block(buf)
   vim.api.nvim_buf_set_lines(buf, 0, -1, false, st.base)
   recompute(st)

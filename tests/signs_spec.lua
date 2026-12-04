@@ -490,6 +490,31 @@ describe("svn.signs preview and reset", function()
     vim.notify = orig
     assert.is_true(#notes > 0)
     assert.is_truthy(notes[1]:find("No hunk at cursor", 1, true))
+    assert.is_truthy(notes[1]:find("line 3", 1, true))
+    vim.api.nvim_buf_delete(buf, { force = true })
+  end)
+
+  it("uses the cursor of the window showing the buffer", function()
+    local env = base_repo_file { "a", "b", "c" }
+    local buf = attach_file(env.wc .. "/f.txt")
+    vim.api.nvim_set_current_buf(buf)
+    vim.api.nvim_buf_set_lines(buf, 1, 2, false, { "x" })
+    assert.is_true(helpers.wait_for(function()
+      local st = signs.state(buf)
+      return st and st.marks[2] == "change"
+    end))
+    vim.cmd "split"
+    local top = vim.api.nvim_get_current_win()
+    vim.api.nvim_win_set_cursor(top, { 1, 0 })
+    vim.cmd "wincmd j"
+    local bottom = vim.api.nvim_get_current_win()
+    assert.are_not.equal(top, bottom)
+    vim.api.nvim_win_set_cursor(bottom, { 2, 0 })
+    signs.preview_hunk(buf)
+    local cfg = vim.api.nvim_win_get_config(0)
+    assert.are.equal("editor", cfg.relative)
+    vim.api.nvim_win_close(0, true)
+    vim.cmd "only"
     vim.api.nvim_buf_delete(buf, { force = true })
   end)
 
@@ -520,6 +545,18 @@ describe("svn.signs preview and reset", function()
       return st and st.marks[2] == "delete"
     end))
     vim.api.nvim_win_set_cursor(0, { 2, 0 })
+    signs.reset_hunk(buf)
+    assert.are.same({ "a", "b", "c" }, vim.api.nvim_buf_get_lines(buf, 0, -1, false))
+    vim.api.nvim_buf_delete(buf, { force = true })
+  end)
+
+  it("flushes pending edits before resetting", function()
+    local env = base_repo_file { "a", "b", "c" }
+    local buf = attach_file(env.wc .. "/f.txt")
+    vim.api.nvim_set_current_buf(buf)
+    vim.api.nvim_buf_set_lines(buf, 1, 2, false, { "x" })
+    vim.api.nvim_win_set_cursor(0, { 2, 0 })
+    -- Intentionally no wait: reset must flush the pending debounce first.
     signs.reset_hunk(buf)
     assert.are.same({ "a", "b", "c" }, vim.api.nvim_buf_get_lines(buf, 0, -1, false))
     vim.api.nvim_buf_delete(buf, { force = true })
