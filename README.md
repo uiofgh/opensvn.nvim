@@ -83,6 +83,7 @@ Highlight groups (`SvnModified`, `SvnAdded`, `SvnConflict`, `SvnBlame`, `SvnDiff
 | `:SvnLog [path]` | Open the log view. From a file buffer the file scope is used; a directory path uses directory scope; otherwise the working-copy scope. `--dir` forces directory scope, `--repo` forces the working-copy root |
 | `:SvnLogDir [path]` | Directory-scoped log (defaults to the current file's directory, or the cwd) |
 | `:SvnBlame` | Cycle blame mode: off → current line → whole file |
+| `:SvnLineCommit` | Open the commit record of the line under the cursor (works without enabling blame) |
 | `:SvnUpdate` | Update the working copy to HEAD (`--accept postpone`) with streaming output |
 | `:SvnRevert [paths…]` | Revert local changes (current file when no paths) with confirmation |
 | `:SvnAdd [paths…]` | `svn add` paths (directories are added recursively) |
@@ -93,7 +94,7 @@ Highlight groups (`SvnModified`, `SvnAdded`, `SvnConflict`, `SvnBlame`, `SvnDiff
 
 Inside any TUI view, `?` opens that view's key help. `:SvnHelp` (no argument) opens the full reference, including commands, all view keymaps and blame.
 
-`<Plug>` mappings: `<Plug>(svn-workbench)`, `<Plug>(svn-log)`, `<Plug>(svn-log-repo)`, `<Plug>(svn-log-dir)`, `<Plug>(svn-blame-cycle)`, `<Plug>(svn-update)`, `<Plug>(svn-revert)`, `<Plug>(svn-resolve)`, `<Plug>(svn-check-remote)`, `<Plug>(svn-help)`.
+`<Plug>` mappings: `<Plug>(svn-workbench)`, `<Plug>(svn-log)`, `<Plug>(svn-log-repo)`, `<Plug>(svn-log-dir)`, `<Plug>(svn-blame-cycle)`, `<Plug>(svn-line-commit)`, `<Plug>(svn-update)`, `<Plug>(svn-revert)`, `<Plug>(svn-resolve)`, `<Plug>(svn-check-remote)`, `<Plug>(svn-help)`.
 
 ## Workbench keys
 
@@ -160,9 +161,10 @@ Reverse merges leave local modifications for review; they are not committed auto
 ## Blame
 
 - `:SvnBlame` cycles off → current line → whole file **globally**: once enabled, entering any file buffer inside an SVN working copy applies the active mode automatically. Buffers outside a working copy are skipped silently.
+- **Open the commit of a specific line**: put the cursor on the line and press `gB` in any SVN file buffer. This works even when blame annotations are off — the plugin fetches that line's blame on demand and opens the revision in the log view. `:SvnLineCommit` is the same action as a command. When annotations are enabled, the cached blame data is used.
 - Annotations show `author · date · revision · log excerpt`.
 - Uncommitted lines show `Uncommitted · local change`.
-- `gB` (configurable via `blame.keymap`, set to `nil`/`""` to disable) opens the revision in the log view.
+- `gB` is configurable via `blame.keymap` (set to `nil`/`""` to disable); `:SvnLineCommit` remains available.
 
 ## Conflicts
 

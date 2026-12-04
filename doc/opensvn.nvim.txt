@@ -91,6 +91,12 @@ No global keymaps are created by default. View keymaps are buffer-local.
                                                                  *:SvnBlame*
 :SvnBlame               Cycle blame mode: off -> current line -> whole file.
 
+                                                           *:SvnLineCommit*
+:SvnLineCommit          Open the commit record of the line under the cursor.
+                        Works without enabling blame: the line's blame is
+                        fetched on demand. Equivalent to the default `gB`
+                        mapping in SVN file buffers.
+
                                                                 *:SvnUpdate*
 :SvnUpdate              Update the working copy to HEAD with `--accept
                         postpone`, streaming output into a scratch split.
@@ -121,9 +127,9 @@ No global keymaps are created by default. View keymaps are buffer-local.
 
 Plug mappings:
   <Plug>(svn-workbench)   <Plug>(svn-log)       <Plug>(svn-log-repo)
-  <Plug>(svn-log-dir)     <Plug>(svn-blame-cycle) <Plug>(svn-update)
-  <Plug>(svn-revert)      <Plug>(svn-resolve)   <Plug>(svn-check-remote)
-  <Plug>(svn-help)
+  <Plug>(svn-log-dir)     <Plug>(svn-blame-cycle) <Plug>(svn-line-commit)
+  <Plug>(svn-update)      <Plug>(svn-revert)    <Plug>(svn-resolve)
+  <Plug>(svn-check-remote) <Plug>(svn-help)
 
 ==============================================================================
 5. WORKBENCH                                              *opensvn-workbench*
@@ -222,6 +228,13 @@ once enabled, entering any file buffer inside an SVN working copy applies the
 active mode automatically. Buffers outside a working copy are skipped
 silently. Annotations show `author · date · revision · log excerpt`;
 uncommitted lines show `Uncommitted · local change`.
+
+To open the commit of a specific line, put the cursor on it and press `gB` in
+any SVN file buffer. This works even when annotations are off: the plugin
+fetches the line's blame on demand and opens the revision in the log view
+(using cached data when annotations are enabled). `:SvnLineCommit` is the
+command form; `gB` is configurable through `blame.keymap` (set to nil/empty to
+disable).
 
 `gB` (configurable) opens the blamed revision in the log view. Buffer writes
 invalidate the cache and refetch when blame is active.

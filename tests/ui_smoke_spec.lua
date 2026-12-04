@@ -211,6 +211,30 @@ describe("ui smoke", function()
     assert.is_true(off)
   end)
 
+  it("opens the current line's commit with gB without blame annotations", function()
+    require("svn").ensure_setup()
+    vim.cmd("edit " .. vim.fn.fnameescape(env.wc .. "/a.txt"))
+    vim.api.nvim_win_set_cursor(0, { 1, 0 })
+    local buf = vim.api.nvim_get_current_buf()
+    local blame = require "svn.ui.blame"
+    assert.are.equal("off", blame.global_mode)
+    require("svn.ui.blame").install()
+    local invoked = false
+    for _, m in ipairs(vim.api.nvim_buf_get_keymap(buf, "n")) do
+      if m.lhs == "gB" and m.callback then
+        m.callback()
+        invoked = true
+        break
+      end
+    end
+    assert.is_true(invoked)
+    local opened = helpers.wait_for(function()
+      local v = layout.valid "log"
+      return v and v.ctx and v.ctx.pinned_rev == 1
+    end)
+    assert.is_true(opened)
+  end)
+
   it("opens the commit view", function()
     vim.fn.writefile({ "changed" }, env.wc .. "/a.txt")
     local done = false
