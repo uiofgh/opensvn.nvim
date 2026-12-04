@@ -9,6 +9,7 @@ M.global_mode = "off"
 
 local states = {}
 local entry_augroup = nil
+local remove_keymap
 
 local function notify(msg, level)
   vim.notify(msg, level or vim.log.levels.INFO, { title = "opensvn" })
@@ -277,7 +278,7 @@ local function ensure_keymap(st)
   end
 end
 
-local function remove_keymap(st)
+function remove_keymap(st)
   if st.keymap then
     pcall(vim.keymap.del, "n", st.keymap, { buffer = st.buf })
     st.keymap = nil

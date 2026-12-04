@@ -46,3 +46,37 @@ describe("blame.format", function()
     assert.are.equal("u · 2026-01-02 · r3", text)
   end)
 end)
+
+describe("blame failure handling", function()
+  it("disables the buffer without raising and removes the keymap", function()
+    local dir = vim.fn.tempname()
+    vim.fn.mkdir(dir .. "/.svn", "p")
+    local file = dir .. "/a.txt"
+    vim.fn.writefile({ "x" }, file)
+    local buf = vim.fn.bufadd(file)
+    vim.fn.bufload(buf)
+
+    local cli = require "svn.cli"
+    local orig = cli.run
+    cli.run = function(_, opts)
+      opts.on_exit { code = 1, stderr = "svn: E155007: not a working copy", stdout = "" }
+    end
+    local ok, err = pcall(function() blame.cycle(buf) end)
+    cli.run = orig
+    assert.is_true(ok, tostring(err))
+
+    local st = blame.state(buf)
+    assert.is_true(st.failed)
+    assert.are.equal("off", st.mode)
+    assert.is_nil(st.keymap)
+
+    if blame.global_mode == "current" then
+      blame.cycle(buf)
+    end
+    if blame.global_mode == "full" then
+      blame.cycle(buf)
+    end
+    assert.are.equal("off", blame.global_mode)
+    vim.api.nvim_buf_delete(buf, { force = true })
+  end)
+end)
