@@ -420,3 +420,49 @@ describe("svn.signs navigation", function()
     vim.api.nvim_buf_delete(buf, { force = true })
   end)
 end)
+
+describe("svn.signs preview and reset", function()
+  if not helpers.has_svn() then
+    pending "svn/svnadmin not available"
+    return
+  end
+
+  it("opens a floating unified diff for the hunk under the cursor", function()
+    local env = base_repo_file { "a", "b", "c" }
+    local buf = attach_file(env.wc .. "/f.txt")
+    vim.api.nvim_set_current_buf(buf)
+    vim.api.nvim_buf_set_lines(buf, 1, 2, false, { "x" })
+    assert.is_true(helpers.wait_for(function()
+      local st = signs.state(buf)
+      return st and st.marks[2] == "change"
+    end))
+    vim.api.nvim_win_set_cursor(0, { 2, 0 })
+    signs.preview_hunk(buf)
+    local win = vim.api.nvim_get_current_win()
+    local cfg = vim.api.nvim_win_get_config(win)
+    assert.are.equal("editor", cfg.relative)
+    local pbuf = vim.api.nvim_win_get_buf(win)
+    assert.are.equal("diff", vim.bo[pbuf].filetype)
+    local content = table.concat(vim.api.nvim_buf_get_lines(pbuf, 0, -1, false), "\n")
+    assert.is_truthy(content:find("@@ -2,1 +2,1 @@", 1, true))
+    assert.is_truthy(content:find("-b", 1, true))
+    assert.is_truthy(content:find("+x", 1, true))
+    vim.api.nvim_win_close(win, true)
+    vim.api.nvim_buf_delete(buf, { force = true })
+  end)
+
+  it("notifies when the cursor is not on a hunk", function()
+    local env = base_repo_file { "a", "b", "c" }
+    local buf = attach_file(env.wc .. "/f.txt")
+    vim.api.nvim_set_current_buf(buf)
+    local notes = {}
+    local orig = vim.notify
+    vim.notify = function(msg) table.insert(notes, msg) end
+    vim.api.nvim_win_set_cursor(0, { 3, 0 })
+    signs.preview_hunk(buf)
+    vim.notify = orig
+    assert.is_true(#notes > 0)
+    assert.is_truthy(notes[1]:find("No hunk at cursor", 1, true))
+    vim.api.nvim_buf_delete(buf, { force = true })
+  end)
+end)

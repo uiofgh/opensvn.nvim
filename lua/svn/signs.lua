@@ -410,8 +410,7 @@ function M.install()
   end
 end
 
-function M.nav_hunk(buf, dir, count)
-  buf = resolve_buf(buf)
+function M.nav_hunk(buf, dir, count)  buf = resolve_buf(buf)
   local st = states[buf]
   if not st or #st.mark_lines == 0 then
     notify("No hunks", vim.log.levels.INFO)
@@ -451,6 +450,43 @@ function install_keymaps(st)
   local function opts(desc) return { buffer = buf, silent = true, desc = desc } end
   vim.keymap.set("n", "]c", function() M.nav_hunk(buf, 1, vim.v.count1) end, opts "opensvn: next SVN hunk")
   vim.keymap.set("n", "[c", function() M.nav_hunk(buf, -1, vim.v.count1) end, opts "opensvn: previous SVN hunk")
+  vim.keymap.set("n", "<leader>gp", function() M.preview_hunk(buf) end, opts "opensvn: preview SVN hunk")
+end
+
+local function cursor_line(buf)
+  local win = vim.fn.bufwinid(buf)
+  if win == -1 then win = vim.api.nvim_get_current_win() end
+  return vim.api.nvim_win_get_cursor(win)[1]
+end
+
+local function hunk_at(st, line)
+  local line_count = vim.api.nvim_buf_line_count(st.buf)
+  for _, h in ipairs(st.hunks) do
+    local start_a, count_a, start_b, count_b = h[1], h[2], h[3], h[4]
+    if count_b == 0 then
+      local sign_line = start_b == 0 and 1 or math.max(1, math.min(start_b + 1, line_count))
+      if line == sign_line then return h end
+    elseif line >= start_b and line <= start_b + count_b - 1 then
+      return h
+    end
+  end
+end
+
+function M.preview_hunk(buf)
+  buf = resolve_buf(buf)
+  local st = states[buf]
+  if not st or st.base_state ~= "ready" or not st.cur then
+    notify("Hunk preview is unavailable for this buffer", vim.log.levels.INFO)
+    return
+  end
+  local h = hunk_at(st, cursor_line(buf))
+  if not h then
+    notify("No hunk at cursor", vim.log.levels.INFO)
+    return
+  end
+  local name = vim.api.nvim_buf_get_name(buf)
+  local rel = vim.fn.fnamemodify(name, ":~:.")
+  require("svn.ui.signs_preview").open(M.preview_text(st.base, st.cur, h, rel))
 end
 
 return M
