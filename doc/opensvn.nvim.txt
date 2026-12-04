@@ -214,6 +214,12 @@ windows of `log.search_page_size` (default 500), automatically continue up to
 `log.search_max_windows` (default 5) while nothing matches, and `l` searches
 further. Matches are highlighted in the list, details and diff.
 
+History is queried from the repository URL starting at HEAD, so commits newer
+than the working copy base are included; the winbar shows the loaded range
+(r<newest>..r<oldest>). Press `r` after remote commits. File/directory scopes
+list only revisions touching that path; use the WC scope (`L` in the
+workbench, `:SvnLog --repo`) for whole-repository history.
+
 Reverse merges run `svn merge -c -REV URL@REV target` and leave the result as
 local modifications. They are never committed automatically. A mixed-revision
 working copy must be updated first (svn reports E195020).
