@@ -465,4 +465,72 @@ describe("svn.signs preview and reset", function()
     assert.is_truthy(notes[1]:find("No hunk at cursor", 1, true))
     vim.api.nvim_buf_delete(buf, { force = true })
   end)
+
+  it("resets the hunk under the cursor and can be undone", function()
+    local env = base_repo_file { "a", "b", "c" }
+    local buf = attach_file(env.wc .. "/f.txt")
+    vim.api.nvim_set_current_buf(buf)
+    vim.api.nvim_buf_set_lines(buf, 1, 2, false, { "x" })
+    assert.is_true(helpers.wait_for(function()
+      local st = signs.state(buf)
+      return st and st.marks[2] == "change"
+    end))
+    vim.api.nvim_win_set_cursor(0, { 2, 0 })
+    signs.reset_hunk(buf)
+    assert.are.same({ "a", "b", "c" }, vim.api.nvim_buf_get_lines(buf, 0, -1, false))
+    vim.cmd "undo"
+    assert.are.same({ "a", "x", "c" }, vim.api.nvim_buf_get_lines(buf, 0, -1, false))
+    vim.api.nvim_buf_delete(buf, { force = true })
+  end)
+
+  it("reinserts deleted lines when resetting a delete hunk", function()
+    local env = base_repo_file { "a", "b", "c" }
+    local buf = attach_file(env.wc .. "/f.txt")
+    vim.api.nvim_set_current_buf(buf)
+    vim.api.nvim_buf_set_lines(buf, 1, 2, false, {})
+    assert.is_true(helpers.wait_for(function()
+      local st = signs.state(buf)
+      return st and st.marks[2] == "delete"
+    end))
+    vim.api.nvim_win_set_cursor(0, { 2, 0 })
+    signs.reset_hunk(buf)
+    assert.are.same({ "a", "b", "c" }, vim.api.nvim_buf_get_lines(buf, 0, -1, false))
+    vim.api.nvim_buf_delete(buf, { force = true })
+  end)
+
+  it("resets the whole buffer to BASE", function()
+    local env = base_repo_file { "a", "b", "c" }
+    local buf = attach_file(env.wc .. "/f.txt")
+    vim.api.nvim_set_current_buf(buf)
+    vim.api.nvim_buf_set_lines(buf, 0, -1, false, { "x", "y" })
+    vim.api.nvim_buf_set_lines(buf, 2, 2, false, { "z" })
+    signs.reset_buffer(buf)
+    assert.are.same({ "a", "b", "c" }, vim.api.nvim_buf_get_lines(buf, 0, -1, false))
+    vim.cmd "undo"
+    assert.are.same({ "x", "y", "z" }, vim.api.nvim_buf_get_lines(buf, 0, -1, false))
+    vim.api.nvim_buf_delete(buf, { force = true })
+  end)
+
+  it("refuses to reset a read-only buffer", function()
+    local env = base_repo_file { "a", "b", "c" }
+    local buf = attach_file(env.wc .. "/f.txt")
+    vim.api.nvim_set_current_buf(buf)
+    vim.api.nvim_buf_set_lines(buf, 1, 2, false, { "x" })
+    assert.is_true(helpers.wait_for(function()
+      local st = signs.state(buf)
+      return st and st.marks[2] == "change"
+    end))
+    vim.api.nvim_win_set_cursor(0, { 2, 0 })
+    vim.bo[buf].modifiable = false
+    local notes = {}
+    local orig = vim.notify
+    vim.notify = function(msg) table.insert(notes, msg) end
+    signs.reset_hunk(buf)
+    vim.notify = orig
+    vim.bo[buf].modifiable = true
+    assert.are.same({ "a", "x", "c" }, vim.api.nvim_buf_get_lines(buf, 0, -1, false))
+    assert.is_true(#notes > 0)
+    assert.is_truthy(notes[1]:find("not modifiable", 1, true))
+    vim.api.nvim_buf_delete(buf, { force = true })
+  end)
 end)

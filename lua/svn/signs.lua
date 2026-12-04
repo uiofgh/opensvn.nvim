@@ -451,6 +451,8 @@ function install_keymaps(st)
   vim.keymap.set("n", "]c", function() M.nav_hunk(buf, 1, vim.v.count1) end, opts "opensvn: next SVN hunk")
   vim.keymap.set("n", "[c", function() M.nav_hunk(buf, -1, vim.v.count1) end, opts "opensvn: previous SVN hunk")
   vim.keymap.set("n", "<leader>gp", function() M.preview_hunk(buf) end, opts "opensvn: preview SVN hunk")
+  vim.keymap.set("n", "<leader>gr", function() M.reset_hunk(buf) end, opts "opensvn: reset SVN hunk")
+  vim.keymap.set("n", "<leader>gR", function() M.reset_buffer(buf) end, opts "opensvn: reset buffer to BASE")
 end
 
 local function cursor_line(buf)
@@ -487,6 +489,48 @@ function M.preview_hunk(buf)
   local name = vim.api.nvim_buf_get_name(buf)
   local rel = vim.fn.fnamemodify(name, ":~:.")
   require("svn.ui.signs_preview").open(M.preview_text(st.base, st.cur, h, rel))
+end
+
+local function new_undo_block(buf)
+  vim.api.nvim_buf_call(buf, function() vim.cmd "let &undolevels = &undolevels" end)
+end
+
+local function reset_ready(st)
+  if st.base_state ~= "ready" or not st.base or not st.cur then
+    notify("BASE is not available for this buffer", vim.log.levels.WARN)
+    return false
+  end
+  if not vim.bo[st.buf].modifiable then
+    notify("Buffer is not modifiable", vim.log.levels.WARN)
+    return false
+  end
+  return true
+end
+
+function M.reset_hunk(buf)
+  buf = resolve_buf(buf)
+  local st = states[buf]
+  if not st or not reset_ready(st) then return end
+  local h = hunk_at(st, cursor_line(buf))
+  if not h then
+    notify("No hunk at cursor", vim.log.levels.INFO)
+    return
+  end
+  local edit = M.hunk_edit(h, st.base)
+  new_undo_block(buf)
+  vim.api.nvim_buf_set_lines(buf, edit.start, edit.end_, false, edit.replacement)
+  recompute(st)
+  notify("Hunk reset · u to undo", vim.log.levels.INFO)
+end
+
+function M.reset_buffer(buf)
+  buf = resolve_buf(buf)
+  local st = states[buf]
+  if not st or not reset_ready(st) then return end
+  new_undo_block(buf)
+  vim.api.nvim_buf_set_lines(buf, 0, -1, false, st.base)
+  recompute(st)
+  notify("Buffer reset to BASE · save to persist, u to undo", vim.log.levels.INFO)
 end
 
 return M
