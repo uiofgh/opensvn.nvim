@@ -127,6 +127,7 @@ end
 local function render_list(ctx)
   if not vim.api.nvim_buf_is_valid(ctx.list_buf) then return end
   local width = vim.api.nvim_win_get_width(ctx.list_win)
+  ctx.list_width = width
   local built = M.build_list(ctx.session, ctx.session.entries, ctx.state, width)
   ctx.line_items = built.items
   render.set_buffer(ctx.list_buf, built)
@@ -625,6 +626,14 @@ local function setup_autocmds(ctx)
       if layout.valid(VIEW) then render_list(ctx) end
     end,
   })
+  vim.api.nvim_create_autocmd("WinResized", {
+    group = ctx.augroup,
+    callback = function()
+      if not layout.valid(VIEW) then return end
+      if not vim.api.nvim_win_is_valid(ctx.list_win) then return end
+      if vim.api.nvim_win_get_width(ctx.list_win) ~= ctx.list_width then render_list(ctx) end
+    end,
+  })
   vim.api.nvim_create_autocmd("BufWipeout", {
     group = ctx.augroup,
     buffer = ctx.list_buf,
@@ -675,7 +684,8 @@ function M.open_session(sess)
     vim.api.nvim_win_set_buf(diff_win, diff_buf)
     render.set_win_opts(diff_win)
     if mode == "horizontal" then
-      vim.api.nvim_win_set_width(list_win, config.get().ui.sidebar_width)
+      local width = math.max(20, math.floor(vim.o.columns * config.get().ui.sidebar_ratio))
+      vim.api.nvim_win_set_width(list_win, width)
     else
       vim.api.nvim_win_set_height(list_win, math.max(8, math.floor(vim.o.lines / 2)))
     end

@@ -120,3 +120,65 @@ describe("workbench sidebar config", function()
     assert.is_nil(cfg.ui.sidebar_width)
   end)
 end)
+
+describe("workbench sidebar width", function()
+  if not helpers.has_svn() then
+    pending "svn/svnadmin not available"
+    return
+  end
+
+  local saved_columns
+
+  before_each(function()
+    saved_columns = vim.o.columns
+    vim.o.columns = 160
+  end)
+
+  after_each(function()
+    vim.o.columns = saved_columns
+    if layout.valid "workbench" then layout.close_view "workbench" end
+    vim.cmd "silent! tabonly"
+    vim.cmd "silent! only"
+  end)
+
+  local function open_wc_with_long_modified_path()
+    local env = helpers.create_repo()
+    local rel = "dir/subdir/deeper/file_with_long_name.lua"
+    vim.fn.mkdir(env.wc .. "/dir/subdir/deeper", "p")
+    vim.fn.writefile({ "a" }, env.wc .. "/" .. rel)
+    helpers.sh({ "svn", "add", "--parents", rel }, { cwd = env.wc })
+    helpers.sh({ "svn", "commit", "-q", "-m", "r1" }, { cwd = env.wc })
+    vim.fn.writefile({ "changed" }, env.wc .. "/" .. rel)
+    local done, s = false, nil
+    session.open(env.wc, function(_, sess)
+      s = sess
+      done = true
+    end)
+    assert.is_true(helpers.wait_for(function() return done end))
+    workbench.open_session(s)
+    local view = layout.valid "workbench"
+    assert.is_truthy(view)
+    assert.is_true(helpers.wait_for(function() return view.ctx and #view.ctx.line_items > 0 end))
+    return view, rel
+  end
+
+  it("opens the list at 40% of the editor width", function()
+    local view = open_wc_with_long_modified_path()
+    assert.are.equal(math.max(20, math.floor(160 * 0.4)), vim.api.nvim_win_get_width(view.ctx.list_win))
+  end)
+
+  it("re-truncates the list when the list window width changes", function()
+    local view, rel = open_wc_with_long_modified_path()
+    local list_win = view.ctx.list_win
+    assert.is_truthy(table.concat(vim.api.nvim_buf_get_lines(view.ctx.list_buf, 0, -1, false), "\n"):find(rel, 1, true))
+    vim.api.nvim_win_set_width(list_win, 40)
+    vim.api.nvim_exec_autocmds("WinResized", {})
+    local lines = vim.api.nvim_buf_get_lines(view.ctx.list_buf, 0, -1, false)
+    local text = table.concat(lines, "\n")
+    assert.is_nil(text:find(rel, 1, true))
+    assert.is_truthy(text:find("…", 1, true))
+    for _, line in ipairs(lines) do
+      assert.is_true(vim.fn.strdisplaywidth(line) <= 40)
+    end
+  end)
+end)
