@@ -114,7 +114,7 @@ local help = {
     "",
     "Commit",
     "  <C-s>    submit                 q        cancel",
-    "  gh       insert recent message  ?        help",
+    "  gh       insert server log msg  ?        help",
     "",
     "Blame / line commit (global across file buffers in SVN working copies)",
     "  :SvnBlame  off → current line → whole file annotations",
