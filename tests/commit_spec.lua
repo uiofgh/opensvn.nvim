@@ -16,3 +16,38 @@ describe("commit.normalize_message", function()
     assert.are.equal("hello\nworld", commit.normalize_message { "hello", "world", "", "  " })
   end)
 end)
+
+describe("commit.history_items", function()
+  it("keeps newest-first order, dedupes messages and formats labels", function()
+    local items = commit.history_items {
+      { revision = 12, author = "alice", message = "#100 first" },
+      { revision = 11, author = "bob", message = "#99 second" },
+      { revision = 10, author = "malory", message = "#100 first" },
+      { revision = 9, author = "alice", message = "" },
+    }
+    assert.are.equal(2, #items)
+    assert.are.equal("r12 alice · #100 first", items[1].label)
+    assert.are.equal("#100 first", items[1].message)
+    assert.are.equal("r11 bob · #99 second", items[2].label)
+    assert.are.equal("#99 second", items[2].message)
+  end)
+
+  it("uses ? for a missing author and keeps multiline messages whole", function()
+    local items = commit.history_items {
+      { revision = 3, author = "", message = "subject\n\nbody line" },
+    }
+    assert.are.equal(1, #items)
+    assert.are.equal("r3 ? · subject", items[1].label)
+    assert.are.equal("subject\n\nbody line", items[1].message)
+  end)
+
+  it("truncates labels to 80 display cells", function()
+    local long = "很长很长很长很长很长很长很长很长很长很长很长很长很长很长很长很长很长很长很长很长"
+    local items = commit.history_items {
+      { revision = 7, author = "someone", message = long },
+    }
+    assert.are.equal(1, #items)
+    assert.is_true(vim.fn.strdisplaywidth(items[1].label) <= 80)
+    assert.are.equal(long, items[1].message)
+  end)
+end)

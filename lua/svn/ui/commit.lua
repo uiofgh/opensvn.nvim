@@ -29,6 +29,25 @@ function M.normalize_message(lines)
   return table.concat(out, "\n")
 end
 
+local LABEL_WIDTH = 80
+
+function M.history_items(revs)
+  local seen = {}
+  local out = {}
+  for _, rev in ipairs(revs) do
+    local message = rev.message
+    if message and message ~= "" and not seen[message] then
+      seen[message] = true
+      local author = rev.author ~= "" and rev.author or "?"
+      local first = vim.split(message, "\n", { plain = true })[1] or message
+      local prefix = ("r%d %s · "):format(tonumber(rev.revision) or 0, author)
+      local width = math.max(1, LABEL_WIDTH - vim.fn.strdisplaywidth(prefix))
+      table.insert(out, { label = prefix .. render.truncate_middle(first, width), message = message })
+    end
+  end
+  return out
+end
+
 local function message_lines(buf)
   return vim.api.nvim_buf_get_lines(buf, 0, -1, false)
 end
