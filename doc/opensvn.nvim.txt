@@ -248,7 +248,8 @@ multi-line message buffer.
                                                          *opensvn-commit-keys*
   <C-s>       submit commit
   q           cancel (confirms when a message has been typed)
-  gh          insert a recent message
+  gh          insert a recent server log message
+              (falls back to local history when svn log fails)
   ?           help
 
 Selected unversioned files are added first after confirmation. Only selected
@@ -345,7 +346,7 @@ conflict can be marked resolved with `s` in the workbench (accept working).
       glyphs = { add = "│", change = "│", delete = "~", topdelete = "~", changedelete = "~" },
     },
     encoding = { fallback = { "gb18030", "gbk" }, binary = "placeholder" },
-    commit = { message_history_size = 50 },
+    commit = { message_history_size = 50 }, -- also the `svn log -l` count used by `gh`
     update = { accept = "postpone", keep_output = false },
     keymaps = { workbench = true, log = true, commit = true },
     highlights = {},

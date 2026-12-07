@@ -35,7 +35,8 @@ local help = {
     "opensvn commit · ? close",
     "",
     "<C-s>    submit commit            q       cancel",
-    "gh       insert recent message    ?       help",
+    "gh       insert server log msg    ?       help",
+    "         (falls back to local history)",
   },
   blame = {
     "opensvn blame · ? close",

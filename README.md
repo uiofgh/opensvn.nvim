@@ -76,7 +76,7 @@ require("svn").setup {
     glyphs = { add = "│", change = "│", delete = "~", topdelete = "~", changedelete = "~" },
   },
   encoding = { fallback = { "gb18030", "gbk" }, binary = "placeholder" },
-  commit = { message_history_size = 50 },
+  commit = { message_history_size = 50 }, -- also the `svn log -l` count used by `gh`
   update = { accept = "postpone", keep_output = false },
   keymaps = { workbench = true, log = true, commit = true },
   highlights = {},
@@ -172,7 +172,7 @@ Reverse merges leave local modifications for review; they are not committed auto
 `c` in the workbench opens a commit tab:
 
 - The top pane lists the exact paths to be committed (read-only).
-- The bottom pane is the message editor (`<C-s>` submit, `q` cancel, `gh` recent messages).
+- The bottom pane is the message editor (`<C-s>` submit, `q` cancel). `gh` picks from the recent **server-side** log messages of the working-copy root (`r<rev> <author> · first line`, all authors); when `svn log` fails it falls back to locally recorded messages.
 - Selected unversioned files are added first after a confirmation.
 - Only selected paths are passed to `svn commit --depth empty --targets <tmp> -F <msg> --encoding UTF-8`.
 - Failed commits keep the message and show a persistent error buffer with a recovery hint.
