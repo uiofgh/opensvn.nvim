@@ -291,4 +291,22 @@ function M.search_log(session, target, query, top, bottom, cb)
   })
 end
 
+function M.log_recent(session, limit, cb)
+  cli.run({ "log", "--xml", "-l", tostring(limit), "--", session.url }, {
+    cwd = session.root,
+    on_exit = function(res)
+      if res.code ~= 0 then
+        if cb then cb(res, nil) end
+        return
+      end
+      local ok, revs = pcall(log_model.parse, res.stdout)
+      if not ok then
+        if cb then cb({ code = -1, stderr = revs, stdout = "" }, nil) end
+        return
+      end
+      if cb then cb(res, revs) end
+    end,
+  })
+end
+
 return M
