@@ -5,6 +5,7 @@ local help = require "svn.ui.help"
 local error_ui = require "svn.ui.error"
 local actions = require "svn.actions"
 local messages = require "svn.messages"
+local config = require "svn.config"
 
 local M = {}
 
@@ -149,38 +150,52 @@ function M.open(session, paths, entries, on_done)
         if on_done then on_done() end
       end)
     end
+    local fetching = false
     local function insert_history()
-      local list = messages.list()
-      if #list == 0 then
-        warn "No recent messages"
-        return
-      end
-      local items = {}
-      for _, msg in ipairs(list) do
-        local first = vim.split(msg, "\n", { plain = true })[1] or msg
-        table.insert(items, render.truncate_middle(first, 80))
-      end
-      dialog.select(items, "Recent commit messages", function(choice)
-        if not choice then return end
-        local found
-        for _, msg in ipairs(list) do
-          local first = vim.split(msg, "\n", { plain = true })[1] or msg
-          if render.truncate_middle(first, 80) == choice then
-            found = msg
-            break
-          end
-        end
-        if not found then return end
-        local apply = function()
-          vim.api.nvim_buf_set_lines(msg_buf, 0, -1, false, vim.split(found, "\n", { plain = true }))
-        end
-        if M.normalize_message(message_lines(msg_buf)) == "" then
-          apply()
+      if fetching then return end
+      fetching = true
+      render.winbar(msg_win, "SVN commit · loading recent messages…")
+      actions.log_recent(session, config.get().commit.message_history_size, function(res, revs)
+        fetching = false
+        if not vim.api.nvim_buf_is_valid(msg_buf) then return end
+        render.winbar(msg_win, v.winbar)
+        local items, title
+        if res.code == 0 and revs then
+          items = M.history_items(revs)
+          title = "Recent server messages"
         else
-          dialog.confirm("Replace the current commit message?", "The existing text will be overwritten.", "Replace message", function(ok)
-            if ok then apply() end
-          end)
+          vim.notify("Server log unavailable; showing local history", vim.log.levels.WARN, { title = "opensvn" })
+          items = {}
+          for _, msg in ipairs(messages.list()) do
+            local first = vim.split(msg, "\n", { plain = true })[1] or msg
+            table.insert(items, { label = render.truncate_middle(first, LABEL_WIDTH), message = msg })
+          end
+          title = "Recent commit messages (local)"
         end
+        if #items == 0 then
+          warn "No recent messages"
+          return
+        end
+        local labels, by_label = {}, {}
+        for _, item in ipairs(items) do
+          table.insert(labels, item.label)
+          by_label[item.label] = item.message
+        end
+        dialog.select(labels, title, function(choice, idx)
+          if not choice then return end
+          local found = idx and items[idx] and items[idx].message or by_label[choice]
+          if not found then return end
+          local apply = function()
+            vim.api.nvim_buf_set_lines(msg_buf, 0, -1, false, vim.split(found, "\n", { plain = true }))
+          end
+          if M.normalize_message(message_lines(msg_buf)) == "" then
+            apply()
+          else
+            dialog.confirm("Replace the current commit message?", "The existing text will be overwritten.", "Replace message", function(ok)
+              if ok then apply() end
+            end)
+          end
+        end)
       end)
     end
     for _, b in ipairs { manifest_buf, msg_buf } do
