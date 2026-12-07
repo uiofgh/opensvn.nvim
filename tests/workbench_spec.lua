@@ -26,6 +26,22 @@ describe("workbench.build_list", function()
     local built = workbench.build_list(session, {}, { selected = {}, collapsed = {} }, 80)
     assert.is_truthy(table.concat(built.lines, "\n"):find("Working copy clean", 1, true))
   end)
+
+  it("truncates paths to the current list width", function()
+    local long = "dir/subdir/deeper/file_with_long_name.lua"
+    local entries = { { path = long, item = "modified", letter = "M", props = "none" } }
+    local state = { selected = {}, collapsed = {} }
+    local sess = { root = "/wc", revision = 1 }
+    local wide = workbench.build_list(sess, entries, state, 80)
+    assert.is_truthy(table.concat(wide.lines, "\n"):find(long, 1, true))
+    local narrow = workbench.build_list(sess, entries, state, 40)
+    local text = table.concat(narrow.lines, "\n")
+    assert.is_nil(text:find(long, 1, true))
+    assert.is_truthy(text:find("…", 1, true))
+    for _, line in ipairs(narrow.lines) do
+      assert.is_true(vim.fn.strdisplaywidth(line) <= 40)
+    end
+  end)
 end)
 
 describe("workbench preview errors", function()
