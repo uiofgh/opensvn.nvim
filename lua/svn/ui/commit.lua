@@ -151,52 +151,61 @@ function M.open(session, paths, entries, on_done)
       end)
     end
     local fetching = false
+    local function run_insert(found)
+      local apply = function()
+        vim.api.nvim_buf_set_lines(msg_buf, 0, -1, false, vim.split(found, "\n", { plain = true }))
+      end
+      if M.normalize_message(message_lines(msg_buf)) == "" then
+        apply()
+      else
+        dialog.confirm("Replace the current commit message?", "The existing text will be overwritten.", "Replace message", function(ok)
+          if ok and vim.api.nvim_buf_is_valid(msg_buf) then apply() end
+        end)
+      end
+    end
+    local function show_picker(items, title)
+      if #items == 0 then
+        warn "No recent messages"
+        return
+      end
+      local labels, by_label = {}, {}
+      for _, item in ipairs(items) do
+        table.insert(labels, item.label)
+        by_label[item.label] = item.message
+      end
+      dialog.select(labels, title, function(choice, idx)
+        if not choice then return end
+        if not vim.api.nvim_buf_is_valid(msg_buf) then return end
+        local found = idx and items[idx] and items[idx].message or by_label[choice]
+        if found then run_insert(found) end
+      end)
+    end
+    local function local_history()
+      local items = {}
+      for _, msg in ipairs(messages.list()) do
+        local first = vim.split(msg, "\n", { plain = true })[1] or msg
+        table.insert(items, { label = render.truncate_middle(first, LABEL_WIDTH), message = msg })
+      end
+      show_picker(items, "Recent commit messages (local)")
+    end
+    local function on_log(res, revs)
+      fetching = false
+      if not vim.api.nvim_buf_is_valid(msg_buf) then return end
+      if submitting then return end
+      render.winbar(msg_win, v.winbar)
+      if res.code == 0 and revs then
+        show_picker(M.history_items(revs), "Recent server messages")
+      else
+        vim.notify("Server log unavailable; showing local history", vim.log.levels.WARN, { title = "opensvn" })
+        local_history()
+      end
+    end
     local function insert_history()
       if fetching then return end
       fetching = true
       render.winbar(msg_win, "SVN commit · loading recent messages…")
-      actions.log_recent(session, config.get().commit.message_history_size, function(res, revs)
-        fetching = false
-        if not vim.api.nvim_buf_is_valid(msg_buf) then return end
-        render.winbar(msg_win, v.winbar)
-        local items, title
-        if res.code == 0 and revs then
-          items = M.history_items(revs)
-          title = "Recent server messages"
-        else
-          vim.notify("Server log unavailable; showing local history", vim.log.levels.WARN, { title = "opensvn" })
-          items = {}
-          for _, msg in ipairs(messages.list()) do
-            local first = vim.split(msg, "\n", { plain = true })[1] or msg
-            table.insert(items, { label = render.truncate_middle(first, LABEL_WIDTH), message = msg })
-          end
-          title = "Recent commit messages (local)"
-        end
-        if #items == 0 then
-          warn "No recent messages"
-          return
-        end
-        local labels, by_label = {}, {}
-        for _, item in ipairs(items) do
-          table.insert(labels, item.label)
-          by_label[item.label] = item.message
-        end
-        dialog.select(labels, title, function(choice, idx)
-          if not choice then return end
-          local found = idx and items[idx] and items[idx].message or by_label[choice]
-          if not found then return end
-          local apply = function()
-            vim.api.nvim_buf_set_lines(msg_buf, 0, -1, false, vim.split(found, "\n", { plain = true }))
-          end
-          if M.normalize_message(message_lines(msg_buf)) == "" then
-            apply()
-          else
-            dialog.confirm("Replace the current commit message?", "The existing text will be overwritten.", "Replace message", function(ok)
-              if ok then apply() end
-            end)
-          end
-        end)
-      end)
+      local ok = pcall(actions.log_recent, session, config.get().commit.message_history_size, on_log)
+      if not ok then on_log({ code = -1 }, nil) end
     end
     for _, b in ipairs { manifest_buf, msg_buf } do
       vim.keymap.set("n", "<C-s>", submit, { buffer = b, silent = true })
