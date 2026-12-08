@@ -6,7 +6,7 @@ Requires Neovim ≥ 0.10 and the `svn` command-line client (≥ 1.8). No runtime
 
 ## Features
 
-- **Workbench** (`:Svn`): sectioned status (conflicts, modified, added, deleted, missing, unversioned), multi-select, per-entry diff preview, target commit, add/remove/revert.
+- **Workbench** (`:Svn`): sectioned status (conflicts, modified, added, deleted, missing, unversioned), multi-select, per-entry diff preview, target commit, add/remove/revert. Nested working copies — `svn:externals` checkouts, ignored/unversioned checkouts and symlinks into foreign working copies — are listed at the bottom and opened with `<CR>`.
 - **Commit tab**: read-only file manifest, multi-line message editor, recent-message history, targeted `svn commit` of the selected paths only.
 - **Log browser** (`:SvnLog`): file, directory, working-copy or external-working-copy history with paged loading. Wide layout: revision list (50%) and commit details/changed files share the top row; the selected file diff spans the full width below. Reverse-merge a whole revision or a single file from a revision.
 - **Blame** (`:SvnBlame`): cycle off → current line → whole file virtual text (author · date · revision · log excerpt); `gB` opens the blamed revision.
@@ -115,7 +115,7 @@ Inside any TUI view, `?` opens that view's key help. `:SvnHelp` (no argument) op
 | `<Space>` | Toggle selection and move down |
 | `A` / `gS` | Toggle select all / clear selection |
 | `S` | Prompt for a path and switch to that working copy (file or directory, any working copy) |
-| `<CR>` | Open file; on a conflict, open the merge view |
+| `<CR>` | Open file; on a conflict, open the merge view; on a nested working copy, switch to it |
 | `d` / `<Tab>` | Focus diff pane / cycle panes |
 | `r` | Refresh status |
 | `u` | Update (streaming) |
@@ -131,6 +131,8 @@ Inside any TUI view, `?` opens that view's key help. `:SvnHelp` (no argument) op
 | `?` / `q` | Help / close |
 
 Nested checkouts: `P` leaves the current working-copy root and opens the working copy that contains it. When the parent directory is not inside another working copy, the workbench notifies instead of switching. `S` complements `P`: it prompts for any path and switches to the working copy that owns it, including back down into a child checkout.
+
+Below the status sections the workbench also lists **nested working copies** found anywhere in the checkout: `svn:externals` checkouts (`X`), ignored (`I`) and unversioned (`?`) directories that are their own working copies, and symlinks (`→`) into other working copies (for example `script/docs/superpowers` pointing into a separate `ai_tools` checkout). The list refreshes together with the status and folds like any other section; `<CR>` on a row switches the workbench to that working copy.
 
 ## Log keys
 

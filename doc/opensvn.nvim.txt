@@ -168,6 +168,8 @@ preview on the right. Narrow terminals stack the diff below the list.
   s          mark the selected conflict resolved (accept working)
   L          open the log view (working-copy scope)
   P          open the parent working copy (nested checkouts; repeats climb)
+  Nested rows below status: X external, I ignored, ? unversioned, -> symlink
+  <CR> on a nested row switches to that working copy
   za/zc/zo/zM/zR  fold controls
   ?          help
   q          close
@@ -178,6 +180,12 @@ contains it (for example a nested `script` checkout inside an outer
 the workbench notifies instead of switching. `S` complements `P`: it prompts
 for any path and switches to the working copy that owns it, including back
 down into a child checkout.
+
+The workbench also lists nested working copies below the status sections:
+svn:externals checkouts (X), ignored (I) or unversioned (?) directories
+that are their own working copies, and symlinks (->) into other working
+copies. The list folds like any other section and refreshes with the status;
+<CR> on one switches the workbench to that working copy.
 
 Status letters: M modified, A added, D deleted, R replaced, C conflicted,
 ? unversioned, ! missing, ~ obstructed. Property modifications show a `P`

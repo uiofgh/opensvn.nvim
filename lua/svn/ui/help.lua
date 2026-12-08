@@ -17,6 +17,9 @@ local help = {
     "S        open path (switch WC)",
     "za/zc/zo/zM/zR  folds             ?       help",
     "q        close",
+    "",
+    "Nested rows: X external · I ignored · ? unversioned · → symlink",
+    "<CR> on a nested row switches to that working copy",
   },
   log = {
     "opensvn log · ? close · :SvnHelp shows all keys",
@@ -100,6 +103,8 @@ local help = {
     "  S        open path (switch working copy)",
     "  za/zc/zo/zM/zR  folds           ?        help",
     "  q        close",
+    "  Nested working copies (X external · I ignored · ? unversioned · → link)",
+    "  are listed below status; <CR> on one switches to that working copy.",
     "",
     "Log",
     "  j/k      navigate revisions      Tab      cycle panes",
