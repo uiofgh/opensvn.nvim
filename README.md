@@ -113,7 +113,8 @@ Inside any TUI view, `?` opens that view's key help. `:SvnHelp` (no argument) op
 | Key | Action |
 |---|---|
 | `<Space>` | Toggle selection and move down |
-| `S` / `gS` | Select all / clear selection |
+| `A` / `gS` | Toggle select all / clear selection |
+| `S` | Prompt for a path and switch to that working copy (file or directory, any working copy) |
 | `<CR>` | Open file; on a conflict, open the merge view |
 | `d` / `<Tab>` | Focus diff pane / cycle panes |
 | `r` | Refresh status |
@@ -129,7 +130,7 @@ Inside any TUI view, `?` opens that view's key help. `:SvnHelp` (no argument) op
 | `za` / `zc` / `zo` / `zM` / `zR` | Fold controls |
 | `?` / `q` | Help / close |
 
-Nested checkouts: `P` leaves the current working-copy root and opens the working copy that contains it. When the parent directory is not inside another working copy, the workbench notifies instead of switching.
+Nested checkouts: `P` leaves the current working-copy root and opens the working copy that contains it. When the parent directory is not inside another working copy, the workbench notifies instead of switching. `S` complements `P`: it prompts for any path and switches to the working copy that owns it, including back down into a child checkout.
 
 ## Log keys
 
