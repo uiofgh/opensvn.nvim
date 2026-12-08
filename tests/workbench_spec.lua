@@ -381,3 +381,87 @@ describe("workbench nested working copies", function()
     assert.is_nil(view.ctx.state.selected["junk.txt"])
   end)
 end)
+
+describe("workbench nested world", function()
+  after_each(function()
+    if layout.valid "workbench" then layout.close_view "workbench" end
+    vim.cmd "silent! tabonly"
+    vim.cmd "silent! only"
+  end)
+
+  it("routes previews through the owning working copy", function()
+    local actions = require "svn.actions"
+    local render = require "svn.ui.render"
+    local orig = actions.diff_path
+    local captured
+    actions.diff_path = function(session, path, cb)
+      captured = { session = session, path = path }
+      cb { code = 0, stdout = "" }
+    end
+    local buf = render.scratch("preview-routing", { readonly = true })
+    local owner = { root = "/other" }
+    local ok, err = pcall(workbench.preview, { diff_buf = buf, preview_gen = 0 }, {
+      item = "modified",
+      path = "~/other/f.lua",
+      local_path = "f.lua",
+      owner = owner,
+    })
+    actions.diff_path = orig
+    assert.is_true(ok, tostring(err))
+    assert.are.equal(owner, captured.session)
+    assert.are.equal("f.lua", captured.path)
+    vim.api.nvim_buf_delete(buf, { force = true })
+  end)
+
+  it("merges changes from ignored and symlinked working copies", function()
+    if not helpers.has_svn() then
+      pending "svn/svnadmin not available"
+      return
+    end
+    local env = helpers.create_repo()
+    local other = helpers.create_repo()
+    local third = helpers.create_repo()
+    for _, spec in ipairs { { env, "a.txt" }, { other, "b.txt" }, { third, "c.txt" } } do
+      local e, name = spec[1], spec[2]
+      vim.fn.writefile({ "base" }, e.wc .. "/" .. name)
+      helpers.sh({ "svn", "add", name }, { cwd = e.wc })
+      helpers.sh({ "svn", "commit", "-q", "-m", "init " .. name }, { cwd = e.wc })
+      helpers.sh({ "svn", "update", "-q" }, { cwd = e.wc })
+    end
+    helpers.sh({ "svn", "checkout", "-q", other.url, env.wc .. "/nested" })
+    helpers.sh({ "svn", "propset", "svn:ignore", "nested", "." }, { cwd = env.wc })
+    vim.uv.fs_symlink(third.wc, env.wc .. "/link")
+    vim.uv.fs_symlink(third.wc, env.wc .. "/link2")
+    vim.fn.writefile({ "changed" }, env.wc .. "/a.txt")
+    vim.fn.writefile({ "changed" }, env.wc .. "/nested/b.txt")
+    vim.fn.writefile({ "changed" }, third.wc .. "/c.txt")
+
+    local done, sess = false, nil
+    session.open(env.wc, function(_, s)
+      sess = s
+      done = true
+    end)
+    assert.is_true(helpers.wait_for(function() return done end))
+    workbench.open_session(sess)
+    local view = layout.valid "workbench"
+    assert.is_truthy(view)
+    assert.is_true(helpers.wait_for(function()
+      if not (view.ctx and view.ctx.entries) then return false end
+      local seen = {}
+      for _, e in ipairs(view.ctx.entries) do seen[e.path] = e end
+      return seen["a.txt"] and seen["nested/b.txt"]
+    end))
+
+    local by_path, c_entries = {}, {}
+    for _, e in ipairs(view.ctx.entries) do
+      by_path[e.path] = e
+      if e.local_path == "c.txt" then table.insert(c_entries, e) end
+    end
+    assert.are.equal(vim.uv.fs_realpath(env.wc), vim.uv.fs_realpath(by_path["a.txt"].owner.root))
+    assert.are.equal(vim.uv.fs_realpath(env.wc .. "/nested"), vim.uv.fs_realpath(by_path["nested/b.txt"].owner.root))
+    assert.are.equal(1, #c_entries)
+    assert.are.equal(vim.uv.fs_realpath(third.wc), vim.uv.fs_realpath(c_entries[1].owner.root))
+    local outside = vim.fn.fnamemodify(c_entries[1].owner.root .. "/c.txt", ":~")
+    assert.are.equal(outside, c_entries[1].path)
+  end)
+end)
