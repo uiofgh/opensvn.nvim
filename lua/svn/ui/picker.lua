@@ -19,21 +19,32 @@ function M.open(items, opts, on_choice)
     max_label = math.max(max_label, vim.fn.strdisplaywidth(labels[i]))
   end
 
+  local preview_enabled = opts.preview ~= false
   local columns, lines = vim.o.columns, vim.o.lines
-  local side = columns >= 100
+  local side = preview_enabled and columns >= 100
   local list_width = math.min(math.max(max_label + 4, 40), columns - 8)
-  local preview_width = side and math.min(70, math.max(30, columns - list_width - 8)) or list_width
-  local height = math.min(#items + 2, math.max(6, math.floor(lines * 0.5)), lines - 6)
-  local list_height = side and height or math.max(4, math.floor(height * 0.6))
-  local total_height = side and list_height or math.min(lines - 6, list_height + 4)
-  local preview_height = side and height or math.max(2, total_height - list_height - 2)
-  local total_width = side and (list_width + 2 + preview_width) or list_width
+  local list_height, preview_width, preview_height, total_width, total_height
+  if preview_enabled then
+    preview_width = side and math.min(70, math.max(30, columns - list_width - 8)) or list_width
+    local height = math.min(#items + 2, math.max(6, math.floor(lines * 0.5)), lines - 6)
+    list_height = side and height or math.max(4, math.floor(height * 0.6))
+    total_height = side and list_height or math.min(lines - 6, list_height + 4)
+    preview_height = side and height or math.max(2, total_height - list_height - 2)
+    total_width = side and (list_width + 2 + preview_width) or list_width
+  else
+    list_height = math.min(#items, math.max(6, math.floor(lines * 0.7)), lines - 6)
+    total_width = list_width
+    total_height = list_height
+  end
   local row = math.max(0, math.min(math.floor((lines - total_height) / 2) - 1, lines - total_height - 4))
   local col = math.max(0, math.floor((columns - total_width) / 2))
 
   local list_buf = render.scratch("picker-list", { filetype = "svnpicker" })
   render.set_buffer(list_buf, render.build_lines(labels))
-  local preview_buf = render.scratch("picker-preview", { readonly = true, filetype = "svnpicker" })
+  local preview_buf
+  if preview_enabled then
+    preview_buf = render.scratch("picker-preview", { readonly = true, filetype = "svnpicker" })
+  end
 
   local st = { list_buf = list_buf, preview_buf = preview_buf }
 
@@ -72,22 +83,24 @@ function M.open(items, opts, on_choice)
     col = col,
     style = "minimal",
     border = "rounded",
-    title = (" %s · %d · j/k · <CR> insert · q close "):format(opts.title or "Recent commit messages", #items),
+    title = (" %s · %d · j/k · <CR> select · q close "):format(opts.title or "Recent commit messages", #items),
   })
   vim.api.nvim_set_option_value("cursorline", true, { win = st.list_win })
   vim.api.nvim_set_option_value("wrap", false, { win = st.list_win })
 
-  st.preview_win = vim.api.nvim_open_win(preview_buf, false, {
-    relative = "editor",
-    width = preview_width,
-    height = preview_height,
-    row = side and row or (row + list_height + 2),
-    col = side and (col + list_width + 2) or col,
-    style = "minimal",
-    border = "rounded",
-    title = " message ",
-  })
-  vim.api.nvim_set_option_value("wrap", true, { win = st.preview_win })
+  if preview_enabled then
+    st.preview_win = vim.api.nvim_open_win(preview_buf, false, {
+      relative = "editor",
+      width = preview_width,
+      height = preview_height,
+      row = side and row or (row + list_height + 2),
+      col = side and (col + list_width + 2) or col,
+      style = "minimal",
+      border = "rounded",
+      title = " message ",
+    })
+    vim.api.nvim_set_option_value("wrap", true, { win = st.preview_win })
+  end
 
   pcall(vim.api.nvim_win_set_cursor, st.list_win, { 1, 0 })
   update_preview()
@@ -115,7 +128,8 @@ function M.open(items, opts, on_choice)
   local function cancel()
     close()
   end
-  for _, buf in ipairs { list_buf, preview_buf } do
+  local buffers = preview_enabled and { list_buf, preview_buf } or { list_buf }
+  for _, buf in ipairs(buffers) do
     vim.keymap.set("n", "<CR>", confirm, { buffer = buf, silent = true, nowait = true })
     vim.keymap.set("n", "q", cancel, { buffer = buf, silent = true })
     vim.keymap.set("n", "<Esc>", cancel, { buffer = buf, silent = true })

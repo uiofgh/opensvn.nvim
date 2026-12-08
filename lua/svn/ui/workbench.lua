@@ -750,6 +750,12 @@ local function setup_keymaps(ctx)
     local item = current_item(ctx)
     if item and item.entry then open_properties(ctx, item.entry) end
   end, "Properties")
+  map("I", function()
+    local item = current_item(ctx)
+    if item and item.entry then
+      require("svn.ui.ignore").open(item.entry, function() refresh(ctx) end)
+    end
+  end, "Ignore entry")
   map("gS", function()
     ctx.state.selected = {}
     render_list(ctx)
