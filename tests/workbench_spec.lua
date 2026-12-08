@@ -182,3 +182,99 @@ describe("workbench sidebar width", function()
     end
   end)
 end)
+
+describe("workbench open path", function()
+  if not helpers.has_svn() then
+    pending "svn/svnadmin not available"
+    return
+  end
+
+  local orig_input, orig_notify
+
+  before_each(function()
+    orig_input = vim.ui.input
+    orig_notify = vim.notify
+  end)
+
+  after_each(function()
+    if orig_input then vim.ui.input = orig_input end
+    if orig_notify then vim.notify = orig_notify end
+    if layout.valid "workbench" then layout.close_view "workbench" end
+    vim.cmd "silent! tabonly"
+    vim.cmd "silent! only"
+  end)
+
+  local function open_workbench_at(path)
+    local done, sess = false, nil
+    session.open(path, function(_, s)
+      sess = s
+      done = true
+    end)
+    assert.is_true(helpers.wait_for(function() return done end))
+    workbench.open_session(sess)
+    local view = layout.valid "workbench"
+    assert.is_truthy(view)
+    assert.is_true(helpers.wait_for(function() return view.ctx and #view.ctx.line_items > 0 end))
+    return view
+  end
+
+  local function make_repo()
+    local env = helpers.create_repo()
+    vim.fn.writefile({ "a" }, env.wc .. "/a.txt")
+    helpers.sh({ "svn", "add", "a.txt" }, { cwd = env.wc })
+    helpers.sh({ "svn", "commit", "-q", "-m", "r1" }, { cwd = env.wc })
+    helpers.sh({ "svn", "update", "-q" }, { cwd = env.wc })
+    return env
+  end
+
+  it("switches to the working copy of the entered path", function()
+    local env = make_repo()
+    vim.fn.mkdir(env.wc .. "/project", "p")
+    local nested = env.wc .. "/project/script"
+    helpers.sh({ "svn", "checkout", "-q", env.url, nested })
+
+    local view = open_workbench_at(env.wc)
+    vim.ui.input = function(_, cb) cb(nested .. "/a.txt") end
+    vim.api.nvim_set_current_win(view.ctx.list_win)
+    vim.api.nvim_feedkeys("S", "x", false)
+
+    assert.is_true(helpers.wait_for(function()
+      local v = layout.valid "workbench"
+      return v and v.ctx and v.ctx.session
+        and vim.uv.fs_realpath(v.ctx.session.root) == vim.uv.fs_realpath(nested)
+    end))
+  end)
+
+  it("keeps the current view when the path belongs to the same working copy", function()
+    local env = make_repo()
+    local view = open_workbench_at(env.wc)
+
+    local messages = {}
+    vim.notify = function(msg) table.insert(messages, msg) end
+    vim.ui.input = function(_, cb) cb(env.wc .. "/a.txt") end
+    vim.api.nvim_set_current_win(view.ctx.list_win)
+    vim.api.nvim_feedkeys("S", "x", false)
+
+    assert.is_true(helpers.wait_for(function()
+      for _, m in ipairs(messages) do
+        if m:find("Already viewing this working copy", 1, true) then return true end
+      end
+      return false
+    end))
+    local v = layout.valid "workbench"
+    assert.are.equal(vim.uv.fs_realpath(env.wc), vim.uv.fs_realpath(v.ctx.session.root))
+  end)
+
+  it("A toggles select all and clear", function()
+    local env = make_repo()
+    vim.fn.writefile({ "changed" }, env.wc .. "/a.txt")
+    local view = open_workbench_at(env.wc)
+
+    vim.api.nvim_set_current_win(view.ctx.list_win)
+    vim.api.nvim_feedkeys("A", "x", false)
+    assert.is_true(helpers.wait_for(function() return next(view.ctx.state.selected) ~= nil end))
+
+    vim.api.nvim_feedkeys("A", "x", false)
+    assert.is_true(helpers.wait_for(function() return next(view.ctx.state.selected) == nil end))
+  end)
+end)

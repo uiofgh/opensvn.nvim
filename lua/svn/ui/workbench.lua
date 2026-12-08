@@ -516,17 +516,54 @@ local function ascend_wc(ctx)
   end)
 end
 
+local function toggle_all(ctx)
+  if next(ctx.state.selected) ~= nil then
+    ctx.state.selected = {}
+  else
+    for _, e in ipairs(ctx.session.entries) do
+      if e.item ~= "conflicted" and not e.tree_conflicted and e.item ~= "missing" then
+        ctx.state.selected[e.path] = true
+      end
+    end
+  end
+  render_list(ctx)
+end
+
+local function prompt_open(ctx)
+  vim.ui.input({ prompt = "Open workbench for path: ", default = ctx.session.root }, function(input)
+    if input == nil then return end
+    input = vim.trim(input)
+    if input == "" then return end
+    local path = vim.fn.fnamemodify(input, ":p")
+    if path ~= "/" then path = path:gsub("/+$", "") end
+    if not vim.uv.fs_stat(path) then
+      vim.notify("Path not found: " .. path, vim.log.levels.WARN, { title = "opensvn" })
+      return
+    end
+    session_mod.open(path, function(err, sess)
+      if err or not sess then
+        vim.notify("Not an SVN working copy: " .. path, vim.log.levels.ERROR, { title = "opensvn" })
+        return
+      end
+      local current = ctx.session and vim.uv.fs_realpath(ctx.session.root)
+      local target = vim.uv.fs_realpath(sess.root)
+      if current == target then
+        vim.notify("Already viewing this working copy: " .. sess.root, vim.log.levels.INFO, { title = "opensvn" })
+        return
+      end
+      M.open_session(sess)
+      vim.notify("Working copy: " .. sess.root, vim.log.levels.INFO, { title = "opensvn" })
+    end)
+  end)
+end
+
 local function setup_keymaps(ctx)
   local function map(lhs, fn, desc)
     vim.keymap.set("n", lhs, fn, { buffer = ctx.list_buf, silent = true, nowait = true, desc = desc })
   end
   map("<Space>", function() toggle_selection(ctx) end, "Toggle selection")
-  map("S", function()
-    for _, e in ipairs(ctx.session.entries) do
-      if e.item ~= "conflicted" and not e.tree_conflicted and e.item ~= "missing" then ctx.state.selected[e.path] = true end
-    end
-    render_list(ctx)
-  end, "Select all")
+  map("S", function() prompt_open(ctx) end, "Open path (switch working copy)")
+  map("A", function() toggle_all(ctx) end, "Toggle select all / clear")
   map("gS", function()
     ctx.state.selected = {}
     render_list(ctx)
@@ -663,9 +700,14 @@ end
 function M.open_session(sess)
   local view = layout.valid(VIEW)
   if view and view.ctx then
-    vim.api.nvim_set_current_tabpage(view.tab)
-    refresh(view.ctx)
-    return
+    local current = view.ctx.session and vim.uv.fs_realpath(view.ctx.session.root)
+    local target = vim.uv.fs_realpath(sess.root)
+    if current == target then
+      vim.api.nvim_set_current_tabpage(view.tab)
+      refresh(view.ctx)
+      return
+    end
+    close_workbench(view.ctx)
   end
   local created_view
   created_view = layout.open_tab(VIEW, function(v)
