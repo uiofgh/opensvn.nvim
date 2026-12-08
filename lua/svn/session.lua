@@ -81,7 +81,7 @@ function Session:refresh(cb)
       done()
     end,
   })
-  cli.run({ "status", "--xml" }, {
+  cli.run({ "status", "--xml", "--no-ignore" }, {
     cwd = self.root,
     on_exit = function(res)
       if gen ~= self.generation then return end

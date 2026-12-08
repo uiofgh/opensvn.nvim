@@ -278,3 +278,96 @@ describe("workbench open path", function()
     assert.is_true(helpers.wait_for(function() return next(view.ctx.state.selected) == nil end))
   end)
 end)
+
+describe("workbench nested working copies", function()
+  after_each(function()
+    if layout.valid "workbench" then layout.close_view "workbench" end
+    vim.cmd "silent! tabonly"
+    vim.cmd "silent! only"
+  end)
+
+  it("renders a nested working copies section", function()
+    local sess = { root = "/wc", revision = 3 }
+    local built = workbench.build_list(sess, {}, { selected = {}, collapsed = {} }, 100, {
+      { path = "script", kind = "external" },
+      { path = "script/openspec", kind = "ignored" },
+      { path = "docs/superpowers", kind = "link", wcroot = "/other/wc" },
+    })
+    local text = table.concat(built.lines, "\n")
+    assert.is_truthy(text:find("Nested working copies (3)", 1, true))
+    assert.is_truthy(text:find("X  script", 1, true))
+    assert.is_truthy(text:find("I  script/openspec", 1, true))
+    assert.is_truthy(text:find("→  docs/superpowers", 1, true))
+  end)
+
+  it("switches to a nested checkout on <CR>", function()
+    if not helpers.has_svn() then
+      pending "svn/svnadmin not available"
+      return
+    end
+    local env = helpers.create_repo()
+    local other = helpers.create_repo()
+    vim.fn.writefile({ "a" }, env.wc .. "/a.txt")
+    helpers.sh({ "svn", "add", "a.txt" }, { cwd = env.wc })
+    helpers.sh({ "svn", "commit", "-q", "-m", "r1" }, { cwd = env.wc })
+    helpers.sh({ "svn", "update", "-q" }, { cwd = env.wc })
+    helpers.sh({ "svn", "checkout", "-q", other.url, env.wc .. "/nested" })
+
+    local done, sess = false, nil
+    session.open(env.wc, function(_, s)
+      sess = s
+      done = true
+    end)
+    assert.is_true(helpers.wait_for(function() return done end))
+    workbench.open_session(sess)
+    local view = layout.valid "workbench"
+    assert.is_truthy(view)
+    assert.is_true(helpers.wait_for(function() return view.ctx and view.ctx.nested and #view.ctx.nested > 0 end))
+
+    local row
+    for i, it in ipairs(view.ctx.line_items) do
+      if it.kind == "nested" and it.nested.path == "nested" then
+        row = i
+        break
+      end
+    end
+    assert.is_truthy(row)
+    vim.api.nvim_set_current_win(view.ctx.list_win)
+    vim.api.nvim_win_set_cursor(view.ctx.list_win, { row, 0 })
+    vim.api.nvim_feedkeys(vim.api.nvim_replace_termcodes("<CR>", true, false, true), "x", false)
+    assert.is_true(helpers.wait_for(function()
+      local v = layout.valid "workbench"
+      return v and v.ctx and v.ctx.session
+        and vim.uv.fs_realpath(v.ctx.session.root) == vim.uv.fs_realpath(env.wc .. "/nested")
+    end))
+  end)
+
+  it("A does not select ignored entries", function()
+    if not helpers.has_svn() then
+      pending "svn/svnadmin not available"
+      return
+    end
+    local env = helpers.create_repo()
+    vim.fn.writefile({ "a" }, env.wc .. "/a.txt")
+    helpers.sh({ "svn", "add", "a.txt" }, { cwd = env.wc })
+    helpers.sh({ "svn", "commit", "-q", "-m", "r1" }, { cwd = env.wc })
+    vim.fn.writefile({ "changed" }, env.wc .. "/a.txt")
+    vim.fn.writefile({ "junk" }, env.wc .. "/junk.txt")
+    helpers.sh({ "svn", "propset", "svn:ignore", "junk.txt", "." }, { cwd = env.wc })
+
+    local done, sess = false, nil
+    session.open(env.wc, function(_, s)
+      sess = s
+      done = true
+    end)
+    assert.is_true(helpers.wait_for(function() return done end))
+    workbench.open_session(sess)
+    local view = layout.valid "workbench"
+    assert.is_true(helpers.wait_for(function() return view.ctx and #view.ctx.line_items > 0 end))
+
+    vim.api.nvim_set_current_win(view.ctx.list_win)
+    vim.api.nvim_feedkeys("A", "x", false)
+    assert.is_true(helpers.wait_for(function() return view.ctx.state.selected["a.txt"] ~= nil end))
+    assert.is_nil(view.ctx.state.selected["junk.txt"])
+  end)
+end)

@@ -22,6 +22,7 @@ local SECTIONS = {
   { key = "replaced", title = "Replaced" },
   { key = "missing", title = "Missing" },
   { key = "unversioned", title = "Unversioned" },
+  { key = "nested", title = "Nested working copies" },
 }
 
 local function section_of(entry)
@@ -46,7 +47,7 @@ local letter_hl = {
   ["~"] = "SvnMissing",
 }
 
-function M.build_list(session, entries, state, width)
+function M.build_list(session, entries, state, width, nested)
   local c = config.get()
   local lines, highlights, items = {}, {}, {}
   local remote = session.remote_count and session.remote_count > 0 and ("  ↑" .. session.remote_count) or ""
@@ -100,6 +101,37 @@ function M.build_list(session, entries, state, width)
     table.insert(lines, "u update · L log · ? help")
     table.insert(items, { kind = "empty" })
   end
+  if nested and #nested > 0 then
+    local collapsed = state.collapsed.nested
+    table.insert(lines, ("%s %s (%d)"):format(collapsed and "▸" or "▾", "Nested working copies", #nested))
+    table.insert(highlights, { line = #lines - 1, group = "SvnHeader" })
+    table.insert(items, { kind = "section", section = "nested" })
+    if not collapsed then
+      for _, n in ipairs(nested) do
+        local letter, group
+        if n.kind == "external" then
+          letter, group = "X", "SvnExternal"
+        elseif n.kind == "link" then
+          letter, group = "→", "SvnExternal"
+        elseif n.kind == "ignored" then
+          letter, group = "I", "SvnUnversioned"
+        else
+          letter, group = "?", "SvnUnversioned"
+        end
+        local line = ("%s  %s"):format(letter, render.truncate_middle(n.path, path_width))
+        if n.kind == "link" and n.wcroot then
+          local target = vim.fn.fnamemodify(n.wcroot, ":~")
+          local room = width - vim.fn.strdisplaywidth(line) - 5
+          if room >= 8 then
+            line = line .. "  → " .. render.truncate_middle(target, room)
+          end
+        end
+        table.insert(lines, line)
+        table.insert(highlights, { line = #lines - 1, group = group })
+        table.insert(items, { kind = "nested", nested = n, section = "nested" })
+      end
+    end
+  end
   return { lines = lines, highlights = highlights, items = items }
 end
 
@@ -128,7 +160,7 @@ local function render_list(ctx)
   if not vim.api.nvim_buf_is_valid(ctx.list_buf) then return end
   local width = vim.api.nvim_win_get_width(ctx.list_win)
   ctx.list_width = width
-  local built = M.build_list(ctx.session, ctx.session.entries, ctx.state, width)
+  local built = M.build_list(ctx.session, ctx.session.entries, ctx.state, width, ctx.nested)
   ctx.line_items = built.items
   render.set_buffer(ctx.list_buf, built)
   update_winbar(ctx)
@@ -144,6 +176,16 @@ local function current_item(ctx)
   return ctx.line_items[row]
 end
 
+local function scan_nested(ctx)
+  ctx.nested_gen = (ctx.nested_gen or 0) + 1
+  local gen = ctx.nested_gen
+  require("svn.nested").collect(ctx.session, function(list)
+    if gen ~= ctx.nested_gen then return end
+    ctx.nested = list
+    if layout.valid(VIEW) then render_list(ctx) end
+  end)
+end
+
 local function refresh(ctx)
   ctx.session:refresh(function(err)
     if err then
@@ -155,6 +197,7 @@ local function refresh(ctx)
     if item and item.kind == "entry" then
       require("svn.ui.workbench").preview(ctx, item.entry)
     end
+    scan_nested(ctx)
   end)
 end
 
@@ -369,6 +412,7 @@ local function do_update(ctx)
     end
     ctx.session:refresh(function()
       render_list(ctx)
+      scan_nested(ctx)
       local conflicts = {}
       for _, e in ipairs(ctx.session.entries) do
         if e.item == "conflicted" or e.tree_conflicted then table.insert(conflicts, e) end
@@ -521,12 +565,35 @@ local function toggle_all(ctx)
     ctx.state.selected = {}
   else
     for _, e in ipairs(ctx.session.entries) do
-      if e.item ~= "conflicted" and not e.tree_conflicted and e.item ~= "missing" then
+      if
+        e.item ~= "conflicted"
+        and not e.tree_conflicted
+        and e.item ~= "missing"
+        and e.item ~= "ignored"
+        and e.item ~= "external"
+      then
         ctx.state.selected[e.path] = true
       end
     end
   end
   render_list(ctx)
+end
+
+local function switch_to_path(ctx, path)
+  session_mod.open(path, function(err, sess)
+    if err or not sess then
+      vim.notify("Not an SVN working copy: " .. path, vim.log.levels.ERROR, { title = "opensvn" })
+      return
+    end
+    local current = ctx.session and vim.uv.fs_realpath(ctx.session.root)
+    local target = vim.uv.fs_realpath(sess.root)
+    if current == target then
+      vim.notify("Already viewing this working copy: " .. sess.root, vim.log.levels.INFO, { title = "opensvn" })
+      return
+    end
+    M.open_session(sess)
+    vim.notify("Working copy: " .. sess.root, vim.log.levels.INFO, { title = "opensvn" })
+  end)
 end
 
 local function prompt_open(ctx)
@@ -540,20 +607,7 @@ local function prompt_open(ctx)
       vim.notify("Path not found: " .. path, vim.log.levels.WARN, { title = "opensvn" })
       return
     end
-    session_mod.open(path, function(err, sess)
-      if err or not sess then
-        vim.notify("Not an SVN working copy: " .. path, vim.log.levels.ERROR, { title = "opensvn" })
-        return
-      end
-      local current = ctx.session and vim.uv.fs_realpath(ctx.session.root)
-      local target = vim.uv.fs_realpath(sess.root)
-      if current == target then
-        vim.notify("Already viewing this working copy: " .. sess.root, vim.log.levels.INFO, { title = "opensvn" })
-        return
-      end
-      M.open_session(sess)
-      vim.notify("Working copy: " .. sess.root, vim.log.levels.INFO, { title = "opensvn" })
-    end)
+    switch_to_path(ctx, path)
   end)
 end
 
@@ -620,14 +674,25 @@ local function setup_keymaps(ctx)
   map("q", function() close_workbench(ctx) end, "Close")
   map("<CR>", function()
     local item = current_item(ctx)
-    if not item or item.kind ~= "entry" then return end
+    if not item then return end
+    if item.kind == "nested" then
+      local abs = ctx.session.root .. "/" .. item.nested.path
+      local stat = vim.uv.fs_stat(abs)
+      if stat and stat.type == "directory" then
+        switch_to_path(ctx, abs)
+      else
+        layout.open_in_previous_tab(abs)
+      end
+      return
+    end
+    if item.kind ~= "entry" then return end
     local e = item.entry
     if e.item == "conflicted" or e.tree_conflicted then
       require("svn.ui.conflict").open(ctx.session, e, function() refresh(ctx) end)
       return
     end
     layout.open_in_previous_tab(ctx.session.root .. "/" .. e.path)
-  end, "Open file / merge conflict")
+  end, "Open file / switch working copy")
   map("za", function() toggle_fold(ctx, "toggle") end, "Toggle fold")
   map("zc", function() toggle_fold(ctx, "close") end, "Fold section")
   map("zo", function() toggle_fold(ctx, "open") end, "Unfold section")
@@ -740,6 +805,7 @@ function M.open_session(sess)
       diff_win = diff_win,
       state = { selected = {}, collapsed = {} },
       line_items = {},
+      nested = {},
     }
     v.ctx = ctx
     if config.get().keymaps.workbench then setup_keymaps(ctx) end

@@ -7,6 +7,7 @@ local links = {
   SvnReplaced = "Changed",
   SvnConflict = "DiagnosticError",
   SvnUnversioned = "Comment",
+  SvnExternal = "Number",
   SvnMissing = "DiagnosticWarn",
   SvnHeader = "Title",
   SvnRevision = "Number",
