@@ -132,7 +132,7 @@ Inside any TUI view, `?` opens that view's key help. `:SvnHelp` (no argument) op
 
 Nested checkouts: `P` leaves the current working-copy root and opens the working copy that contains it. When the parent directory is not inside another working copy, the workbench notifies instead of switching. `S` complements `P`: it prompts for any path and switches to the working copy that owns it, including back down into a child checkout.
 
-Below the status sections the workbench also lists **nested working copies** found anywhere in the checkout: `svn:externals` checkouts (`X`), ignored (`I`) and unversioned (`?`) directories that are their own working copies, and symlinks (`→`) into other working copies (for example `script/docs/superpowers` pointing into a separate `ai_tools` checkout). The list refreshes together with the status and folds like any other section; `<CR>` on a row switches the workbench to that working copy.
+Below the status sections the workbench also lists **nested working copies** found anywhere in the checkout: `svn:externals` checkouts (`X`), ignored (`I`) and unversioned (`?`) directories that are their own working copies, and symlinks (`→`) into other working copies (for example `script/docs/superpowers` pointing into a separate `ai_tools` checkout). Local changes inside ignored, unversioned and symlinked nested working copies are merged into the normal status sections (externals already report through the parent), so they can be selected, diffed, reverted and committed like primary changes. Committing a selection that spans working copies submits one commit per working copy with the same message. `<CR>` on a nested row switches the workbench to that working copy.
 
 ## Log keys
 

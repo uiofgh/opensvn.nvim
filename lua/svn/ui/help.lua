@@ -19,6 +19,8 @@ local help = {
     "q        close",
     "",
     "Nested rows: X external · I ignored · ? unversioned · → symlink",
+    "Changes in ignored/unversioned/symlinked nested WCs are merged into",
+    "the sections above; c commits once per working copy.",
     "<CR> on a nested row switches to that working copy",
   },
   log = {
@@ -105,6 +107,8 @@ local help = {
     "  q        close",
     "  Nested working copies (X external · I ignored · ? unversioned · → link)",
     "  are listed below status; <CR> on one switches to that working copy.",
+    "  Changes inside ignored/unversioned/symlinked nested WCs are merged into",
+    "  the status sections; c commits once per working copy.",
     "",
     "Log",
     "  j/k      navigate revisions      Tab      cycle panes",
