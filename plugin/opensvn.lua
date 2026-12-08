@@ -99,6 +99,34 @@ local function open_log_dir(args)
   end)
 end
 
+local function relative_to(root, abs)
+  local r = vim.uv.fs_realpath(root) or root
+  local a = vim.uv.fs_realpath(abs) or abs
+  if a == r then return "." end
+  if a:sub(1, #r + 1) == r .. "/" then return a:sub(#r + 2) end
+  return nil
+end
+
+local function properties(args)
+  ensure()
+  local raw = args.args ~= "" and vim.trim(args.args) or nil
+  local path = raw and vim.fn.fnamemodify(raw, ":p") or current_path()
+  require("svn.session").open(path, function(err, sess)
+    if err then
+      notify("Not an svn working copy: " .. vim.trim(err.stderr or ""), vim.log.levels.ERROR)
+      return
+    end
+    local abs = vim.fn.fnamemodify(path, ":p")
+    if abs ~= "/" then abs = abs:gsub("/+$", "") end
+    local rel = relative_to(sess.root, abs)
+    if not rel then
+      notify("Path is outside the working copy: " .. abs, vim.log.levels.ERROR)
+      return
+    end
+    require("svn.ui.properties").open(sess, rel, vim.fn.fnamemodify(abs, ":~"))
+  end)
+end
+
 local function blame_cycle()
   local buf = vim.api.nvim_get_current_buf()
   local name = vim.api.nvim_buf_get_name(buf)
@@ -376,6 +404,7 @@ local commands = {
   { "SvnStatus", open_workbench, {} },
   { "SvnLog", open_log, { nargs = "*", complete = "file" } },
   { "SvnLogDir", open_log_dir, { nargs = "?", complete = "file" } },
+  { "SvnProps", properties, { nargs = "?", complete = "file" } },
   { "SvnBlame", blame_cycle, {} },
   { "SvnLineCommit", line_commit, {} },
   { "SvnUpdate", update, {} },

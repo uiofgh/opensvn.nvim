@@ -23,6 +23,7 @@ local SECTIONS = {
   { key = "replaced", title = "Replaced" },
   { key = "missing", title = "Missing" },
   { key = "unversioned", title = "Unversioned" },
+  { key = "properties", title = "Property changes" },
   { key = "nested", title = "Nested working copies" },
 }
 
@@ -102,6 +103,23 @@ function M.build_list(session, entries, state, width, nested)
     table.insert(lines, ("Working copy clean · r%d"):format(session.revision or 0))
     table.insert(lines, "u update · L log · ? help")
     table.insert(items, { kind = "empty" })
+  end
+  local prop_entries = {}
+  for _, e in ipairs(entries) do
+    if e.props_modified or e.props == "modified" then table.insert(prop_entries, e) end
+  end
+  if #prop_entries > 0 then
+    local collapsed = state.collapsed.properties
+    table.insert(lines, ("%s %s (%d)"):format(collapsed and "▸" or "▾", "Property changes", #prop_entries))
+    table.insert(highlights, { line = #lines - 1, group = "SvnHeader" })
+    table.insert(items, { kind = "section", section = "properties" })
+    if not collapsed then
+      for _, e in ipairs(prop_entries) do
+        table.insert(lines, ("P  %s"):format(render.truncate_middle(e.path, path_width)))
+        table.insert(highlights, { line = #lines - 1, group = "SvnModified" })
+        table.insert(items, { kind = "prop", entry = e, section = "properties" })
+      end
+    end
   end
   if nested and #nested > 0 then
     local collapsed = state.collapsed.nested
@@ -700,6 +718,12 @@ local function switch_to_path(ctx, path)
   end)
 end
 
+local function open_properties(ctx, e)
+  local owner = e.owner or ctx.session
+  local local_path = e.local_path or e.path
+  require("svn.ui.properties").open(owner, local_path, e.path)
+end
+
 local function prompt_open(ctx)
   vim.ui.input({ prompt = "Open workbench for path: ", default = ctx.session.root }, function(input)
     if input == nil then return end
@@ -722,6 +746,10 @@ local function setup_keymaps(ctx)
   map("<Space>", function() toggle_selection(ctx) end, "Toggle selection")
   map("S", function() prompt_open(ctx) end, "Open path (switch working copy)")
   map("A", function() toggle_all(ctx) end, "Toggle select all / clear")
+  map("p", function()
+    local item = current_item(ctx)
+    if item and item.entry then open_properties(ctx, item.entry) end
+  end, "Properties")
   map("gS", function()
     ctx.state.selected = {}
     render_list(ctx)
@@ -797,6 +825,10 @@ local function setup_keymaps(ctx)
       else
         layout.open_in_previous_tab(target)
       end
+      return
+    end
+    if item.kind == "prop" then
+      open_properties(ctx, item.entry)
       return
     end
     if item.kind ~= "entry" then return end

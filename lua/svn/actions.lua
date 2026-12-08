@@ -1,6 +1,7 @@
 local cli = require "svn.cli"
 local xml = require "svn.xml"
 local log_model = require "svn.model.log"
+local props_model = require "svn.model.props"
 local signs = require "svn.signs"
 
 local M = {}
@@ -307,6 +308,39 @@ function M.log_recent(session, limit, cb)
       if cb then cb(res, revs) end
     end,
   })
+end
+
+function M.prop_list(session, path, cb)
+  cli.run({ "proplist", "-v", "--xml", "--", path }, {
+    cwd = session.root,
+    on_exit = function(res)
+      if res.code ~= 0 then
+        if cb then cb(res, nil) end
+        return
+      end
+      local ok, props = pcall(props_model.parse, res.stdout)
+      if not ok then
+        if cb then cb({ code = -1, stderr = props, stdout = "" }, nil) end
+        return
+      end
+      if cb then cb(res, props) end
+    end,
+  })
+end
+
+function M.prop_set(session, path, name, value, cb)
+  local file = tempfile()
+  vim.fn.writefile(vim.split(value or "", "\n", { plain = true }), file, "b")
+  session:run_mutation({ "propset", "-F", file, "--", name, path }, nil, function(res)
+    cleanup(file)
+    if cb then cb(res) end
+  end)
+end
+
+function M.prop_delete(session, path, name, cb)
+  session:run_mutation({ "propdel", "--", name, path }, nil, function(res)
+    if cb then cb(res) end
+  end)
 end
 
 return M

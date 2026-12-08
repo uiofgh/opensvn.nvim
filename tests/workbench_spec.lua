@@ -526,3 +526,21 @@ describe("workbench diff pane keys", function()
     assert.is_true(helpers.wait_for(function() return layout.valid "workbench" == nil end))
   end)
 end)
+
+describe("workbench property changes section", function()
+  it("renders props-modified entries as a P section", function()
+    local sess = { root = "/wc", revision = 3 }
+    local entries = {
+      { path = "a.txt", item = "normal", props = "modified", props_modified = true, letter = "M" },
+    }
+    local built = workbench.build_list(sess, entries, { selected = {}, collapsed = {} }, 80)
+    local text = table.concat(built.lines, "\n")
+    assert.is_truthy(text:find("Property changes (1)", 1, true))
+    assert.is_truthy(text:find("P  a.txt", 1, true))
+    local found = false
+    for _, it in ipairs(built.items) do
+      if it.kind == "prop" and it.entry.path == "a.txt" then found = true end
+    end
+    assert.is_true(found)
+  end)
+end)

@@ -44,6 +44,14 @@ local help = {
     "gh       recent messages (server + local)",
     "         j/k move · <CR> insert · q close",
   },
+  properties = {
+    "opensvn properties · ? close",
+    "",
+    "<CR>/e   edit selected value      a       add property",
+    "x        delete property          r       reload",
+    "Tab      cycle panes              q       close",
+    "<C-s> in value: apply propset    q       cancel edit",
+  },
   blame = {
     "opensvn blame · ? close",
     "",
