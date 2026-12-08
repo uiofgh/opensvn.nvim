@@ -244,8 +244,14 @@ end)
 
 describe("log_view.scope_label", function()
   it("labels file, directory and working-copy scopes", function()
-    assert.are.equal("WC", logview.scope_label { scope = "wc" })
-    assert.are.equal("file a.c", logview.scope_label { scope = "file", path_kind = "file", file_path = "/x/a.c" })
-    assert.are.equal("dir common", logview.scope_label { scope = "file", path_kind = "dir", file_path = "/x/trunk/common" })
+    assert.are.equal("WC /x/wc", logview.scope_label { scope = "wc", session = { root = "/x/wc" } })
+    assert.are.equal("file /x/a.c", logview.scope_label { scope = "file", path_kind = "file", file_path = "/x/a.c" })
+    assert.are.equal("dir /x/trunk/common", logview.scope_label { scope = "file", path_kind = "dir", file_path = "/x/trunk/common" })
+  end)
+
+  it("abbreviates the home directory", function()
+    local home = vim.fn.expand "~"
+    assert.are.equal("WC ~/wc", logview.scope_label { scope = "wc", session = { root = home .. "/wc" } })
+    assert.are.equal("file ~/wc/a.c", logview.scope_label { scope = "file", path_kind = "file", file_path = home .. "/wc/a.c" })
   end)
 end)

@@ -51,7 +51,8 @@ function M.build_list(session, entries, state, width, nested)
   local c = config.get()
   local lines, highlights, items = {}, {}, {}
   local remote = session.remote_count and session.remote_count > 0 and ("  ↑" .. session.remote_count) or ""
-  table.insert(lines, ("WC %s  r%d%s"):format(vim.fn.fnamemodify(session.root, ":t"), session.revision or 0, remote))
+  local root = vim.fn.fnamemodify(session.root, ":~")
+  table.insert(lines, render.truncate_middle(("WC %s  r%d%s"):format(root, session.revision or 0, remote), width))
   table.insert(highlights, { line = 0, group = "SvnHeader" })
   table.insert(items, { kind = "header" })
 

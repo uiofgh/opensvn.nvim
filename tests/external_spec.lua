@@ -53,7 +53,7 @@ describe("svn externals", function()
     local ctx = view.ctx
     assert.is_true(helpers.wait_for(function() return #ctx.revisions > 0 end))
     assert.are.equal("dir", ctx.path_kind)
-    assert.are.equal("dir common", require("svn.ui.log").scope_label(ctx))
+    assert.are.equal("dir " .. vim.fn.fnamemodify(external_dir, ":~"), require("svn.ui.log").scope_label(ctx))
     local found = false
     for _, rev in ipairs(ctx.revisions) do
       if (rev.message or ""):find("external history change", 1, true) then found = true end

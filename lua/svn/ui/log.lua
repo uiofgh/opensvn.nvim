@@ -133,9 +133,11 @@ function M.glob_to_vim(glob)
 end
 
 function M.scope_label(ctx)
-  if ctx.scope == "wc" then return "WC" end
+  if ctx.scope == "wc" then
+    return "WC " .. vim.fn.fnamemodify(ctx.session.root, ":~")
+  end
   local kind = ctx.path_kind == "dir" and "dir" or "file"
-  return kind .. " " .. vim.fn.fnamemodify(ctx.file_path or "?", ":t")
+  return kind .. " " .. vim.fn.fnamemodify(ctx.file_path or "?", ":~")
 end
 
 local function update_winbar(ctx)

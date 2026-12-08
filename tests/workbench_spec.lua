@@ -14,6 +14,7 @@ describe("workbench.build_list", function()
     local state = { selected = { ["a.c"] = true }, collapsed = {} }
     local built = workbench.build_list(session, entries, state, 80)
     assert.are.equal("WC ", built.lines[1]:sub(1, 3))
+    assert.is_truthy(built.lines[1]:find("WC /wc  r10", 1, true))
     local text = table.concat(built.lines, "\n")
     assert.is_truthy(text:find("[x] M  a.c", 1, true))
     assert.is_truthy(text:find("Conflicts", 1, true))
@@ -41,6 +42,15 @@ describe("workbench.build_list", function()
     for _, line in ipairs(narrow.lines) do
       assert.is_true(vim.fn.strdisplaywidth(line) <= 40)
     end
+  end)
+
+  it("keeps the revision when the header is truncated", function()
+    local sess = { root = "/very/long/working/copy/path/that/exceeds/the/list/width/project", revision = 42 }
+    local built = workbench.build_list(sess, {}, { selected = {}, collapsed = {} }, 40)
+    local header = built.lines[1]
+    assert.is_truthy(header:find("r42", 1, true))
+    assert.is_truthy(header:find("…", 1, true))
+    assert.is_true(vim.fn.strdisplaywidth(header) <= 40)
   end)
 end)
 
