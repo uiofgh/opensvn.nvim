@@ -262,8 +262,9 @@ multi-line message buffer.
                                                          *opensvn-commit-keys*
   <C-s>       submit commit
   q           cancel (confirms when a message has been typed)
-  gh          insert a recent server log message
-              (falls back to local history when svn log fails)
+  gh          pick from recent commit messages: server log plus local
+              messages from all Neovim instances, deduplicated
+              (j/k move, <CR> insert, q close)
   ?           help
 
 Selected unversioned files are added first after confirmation. Only selected

@@ -175,7 +175,7 @@ Reverse merges leave local modifications for review; they are not committed auto
 `c` in the workbench opens a commit tab:
 
 - The top pane lists the exact paths to be committed (read-only).
-- The bottom pane is the message editor (`<C-s>` submit, `q` cancel). `gh` picks from the recent **server-side** log messages of the working-copy root (`r<rev> <author> · first line`, all authors); when `svn log` fails it falls back to locally recorded messages.
+- The bottom pane is the message editor (`<C-s>` submit, `q` cancel). `gh` opens a floating picker (list plus full-message preview; `j`/`k` move, `<CR>` inserts, `q` closes) combining the recent **server-side** log of the working-copy root (`r<rev> <author> · first line`, all authors) with locally recorded messages from every Neovim instance (`local · …`, deduplicated). The local store is read fresh each time, so commits made by another running instance are immediately selectable; when `svn log` fails only the local messages are shown.
 - Selected unversioned files are added first after a confirmation.
 - Only selected paths are passed to `svn commit --depth empty --targets <tmp> -F <msg> --encoding UTF-8`.
 - Failed commits keep the message and show a persistent error buffer with a recovery hint.
