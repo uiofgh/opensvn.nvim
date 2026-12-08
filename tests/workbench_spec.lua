@@ -482,3 +482,47 @@ describe("workbench nested world", function()
     end))
   end)
 end)
+
+describe("workbench diff pane keys", function()
+  if not helpers.has_svn() then
+    pending "svn/svnadmin not available"
+    return
+  end
+
+  after_each(function()
+    if layout.valid "workbench" then layout.close_view "workbench" end
+    vim.cmd "silent! tabonly"
+    vim.cmd "silent! only"
+  end)
+
+  it("maps help and close keys on the diff buffer", function()
+    local env = helpers.create_repo()
+    vim.fn.writefile({ "a" }, env.wc .. "/a.txt")
+    helpers.sh({ "svn", "add", "a.txt" }, { cwd = env.wc })
+    helpers.sh({ "svn", "commit", "-q", "-m", "r1" }, { cwd = env.wc })
+    vim.fn.writefile({ "changed" }, env.wc .. "/a.txt")
+
+    local done, sess = false, nil
+    session.open(env.wc, function(_, s)
+      sess = s
+      done = true
+    end)
+    assert.is_true(helpers.wait_for(function() return done end))
+    workbench.open_session(sess)
+    local view = layout.valid "workbench"
+    assert.is_truthy(view)
+    assert.is_true(helpers.wait_for(function() return view.ctx and #view.ctx.line_items > 0 end))
+
+    local maps = {}
+    for _, m in ipairs(vim.api.nvim_buf_get_keymap(view.ctx.diff_buf, "n")) do
+      maps[m.lhs] = true
+    end
+    assert.is_truthy(maps["q"])
+    assert.is_truthy(maps["?"])
+    assert.is_truthy(maps["<Tab>"])
+
+    vim.api.nvim_set_current_win(view.ctx.diff_win)
+    vim.api.nvim_feedkeys("q", "x", false)
+    assert.is_true(helpers.wait_for(function() return layout.valid "workbench" == nil end))
+  end)
+end)
