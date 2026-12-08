@@ -65,6 +65,27 @@ function M.history_items(revs)
   return out
 end
 
+local function message_key(message)
+  return M.normalize_message(vim.split(message or "", "\n", { plain = true }))
+end
+
+function M.merge_history(revs, local_messages)
+  local items = M.history_items(revs or {})
+  local seen = {}
+  for _, item in ipairs(items) do seen[message_key(item.message)] = true end
+  for _, message in ipairs(local_messages or {}) do
+    local key = message_key(message)
+    if key ~= "" and not seen[key] then
+      seen[key] = true
+      local first = vim.split(message, "\n", { plain = true })[1] or message
+      local prefix = "local · "
+      local width = math.max(1, LABEL_WIDTH - vim.fn.strdisplaywidth(prefix))
+      table.insert(items, { label = prefix .. render.truncate_middle(first, width), message = message })
+    end
+  end
+  return items
+end
+
 local function message_lines(buf)
   return vim.api.nvim_buf_get_lines(buf, 0, -1, false)
 end
@@ -215,37 +236,23 @@ function M.open_groups(groups, on_done)
         warn "No recent messages"
         return
       end
-      local labels, by_label = {}, {}
-      for _, item in ipairs(items) do
-        table.insert(labels, item.label)
-        by_label[item.label] = item.message
-      end
-      dialog.select(labels, title, function(choice, idx)
-        if not choice then return end
+      require("svn.ui.picker").open(items, { title = title }, function(_, item)
         if not vim.api.nvim_buf_is_valid(msg_buf) then return end
-        local found = idx and items[idx] and items[idx].message or by_label[choice]
+        local found = item and item.message
         if found then run_insert(found) end
       end)
-    end
-    local function local_history()
-      local items = {}
-      for _, msg in ipairs(messages.list()) do
-        local first = vim.split(msg, "\n", { plain = true })[1] or msg
-        table.insert(items, { label = render.truncate_middle(first, LABEL_WIDTH), message = msg })
-      end
-      show_picker(items, "Recent commit messages (local)")
     end
     local function on_log(res, revs)
       fetching = false
       if not vim.api.nvim_buf_is_valid(msg_buf) then return end
       if submitting then return end
       render.winbar(msg_win, v.winbar)
-      if res.code == 0 and revs then
-        show_picker(M.history_items(revs), "Recent server messages")
-      else
+      local server_ok = res.code == 0 and revs ~= nil
+      if not server_ok then
         vim.notify("Server log unavailable; showing local history", vim.log.levels.WARN, { title = "opensvn" })
-        local_history()
       end
+      local items = M.merge_history(server_ok and revs or {}, messages.list())
+      show_picker(items, server_ok and "Recent commit messages" or "Recent commit messages (local)")
     end
     local function insert_history()
       if fetching then return end

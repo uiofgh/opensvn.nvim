@@ -782,12 +782,13 @@ local function setup_keymaps(ctx)
     local item = current_item(ctx)
     if not item then return end
     if item.kind == "nested" then
-      local abs = ctx.session.root .. "/" .. item.nested.path
-      local stat = vim.uv.fs_stat(abs)
+      local target = item.nested.wcroot or (ctx.session.root .. "/" .. item.nested.path)
+      target = vim.uv.fs_realpath(target) or target
+      local stat = vim.uv.fs_stat(target)
       if stat and stat.type == "directory" then
-        switch_to_path(ctx, abs)
+        switch_to_path(ctx, target)
       else
-        layout.open_in_previous_tab(abs)
+        layout.open_in_previous_tab(target)
       end
       return
     end

@@ -463,5 +463,22 @@ describe("workbench nested world", function()
     assert.are.equal(vim.uv.fs_realpath(third.wc), vim.uv.fs_realpath(c_entries[1].owner.root))
     local outside = vim.fn.fnamemodify(c_entries[1].owner.root .. "/c.txt", ":~")
     assert.are.equal(outside, c_entries[1].path)
+
+    local link_row
+    for i, it in ipairs(view.ctx.line_items) do
+      if it.kind == "nested" and it.nested.path == "link" then
+        link_row = i
+        break
+      end
+    end
+    assert.is_truthy(link_row)
+    vim.api.nvim_set_current_win(view.ctx.list_win)
+    vim.api.nvim_win_set_cursor(view.ctx.list_win, { link_row, 0 })
+    vim.api.nvim_feedkeys(vim.api.nvim_replace_termcodes("<CR>", true, false, true), "x", false)
+    assert.is_true(helpers.wait_for(function()
+      local v = layout.valid "workbench"
+      return v and v.ctx and v.ctx.session
+        and vim.uv.fs_realpath(v.ctx.session.root) == vim.uv.fs_realpath(third.wc)
+    end))
   end)
 end)

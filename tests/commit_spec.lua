@@ -66,3 +66,27 @@ describe("commit.group_manifest_lines", function()
     assert.is_truthy(text:find("M  a.c", 1, true))
   end)
 end)
+
+describe("commit.merge_history", function()
+  it("merges server and local messages with the server first", function()
+    local items = commit.merge_history({
+      { revision = 12, author = "alice", message = "#100 first" },
+      { revision = 11, author = "bob", message = "#99 second" },
+    }, {
+      "#99 second",
+      "#101 local only",
+    })
+    assert.are.equal(3, #items)
+    assert.are.equal("r12 alice · #100 first", items[1].label)
+    assert.are.equal("r11 bob · #99 second", items[2].label)
+    assert.is_truthy(items[3].label:find("local", 1, true))
+    assert.are.equal("#101 local only", items[3].message)
+  end)
+
+  it("deduplicates on normalized whitespace", function()
+    local items = commit.merge_history({
+      { revision = 3, author = "a", message = "same message\n" },
+    }, { "same message" })
+    assert.are.equal(1, #items)
+  end)
+end)
