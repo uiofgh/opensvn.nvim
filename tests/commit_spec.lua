@@ -51,3 +51,18 @@ describe("commit.history_items", function()
     assert.are.equal(long, items[1].message)
   end)
 end)
+
+describe("commit.group_manifest_lines", function()
+  it("groups files by working copy", function()
+    local lines = commit.group_manifest_lines {
+      { session = { root = "/proj" }, paths = { "a.c" }, entries = { { path = "a.c", letter = "M" } } },
+      { session = { root = "/other" }, paths = { "b.c" }, entries = { { path = "/other/b.c", letter = "M" } } },
+    }
+    local text = table.concat(lines, "\n")
+    assert.is_truthy(text:find("Commit 2 file", 1, true))
+    assert.is_truthy(text:find("2 working copy(ies)", 1, true))
+    assert.is_truthy(text:find("/proj", 1, true))
+    assert.is_truthy(text:find("/other", 1, true))
+    assert.is_truthy(text:find("M  a.c", 1, true))
+  end)
+end)

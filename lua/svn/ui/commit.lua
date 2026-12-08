@@ -21,6 +21,22 @@ function M.manifest_lines(entries)
   return lines
 end
 
+function M.group_manifest_lines(groups)
+  local total = 0
+  for _, g in ipairs(groups) do total = total + #g.paths end
+  local lines = { ("Commit %d file(s) · %d working copy(ies)"):format(total, #groups), "" }
+  for _, g in ipairs(groups) do
+    table.insert(lines, vim.fn.fnamemodify(g.session.root, ":~"))
+    local entries = vim.deepcopy(g.entries)
+    table.sort(entries, function(a, b) return a.path < b.path end)
+    for _, e in ipairs(entries) do
+      table.insert(lines, ("  %s  %s"):format(e.letter or "M", e.path))
+    end
+    table.insert(lines, "")
+  end
+  return lines
+end
+
 function M.normalize_message(lines)
   local out = {}
   for _, l in ipairs(lines) do
@@ -53,27 +69,45 @@ local function message_lines(buf)
   return vim.api.nvim_buf_get_lines(buf, 0, -1, false)
 end
 
+local function ensure_entries(session, paths, entries)
+  if entries and #entries > 0 then return entries end
+  local map = {}
+  for _, e in ipairs(session.entries) do map[e.path] = e end
+  local out = {}
+  for _, p in ipairs(paths) do
+    table.insert(out, map[p] or { path = p, letter = "M" })
+  end
+  return out
+end
+
 function M.open(session, paths, entries, on_done)
+  M.open_groups({ { session = session, paths = paths, entries = entries } }, on_done)
+end
+
+function M.open_groups(groups, on_done)
   if layout.valid(VIEW) then
     vim.api.nvim_set_current_tabpage(layout.valid(VIEW).tab)
     vim.notify("A commit is already open", vim.log.levels.WARN, { title = "opensvn" })
     return
   end
-  if not entries or #entries == 0 then
-    entries = {}
-    local map = {}
-    for _, e in ipairs(session.entries) do map[e.path] = e end
-    for _, p in ipairs(paths) do
-      table.insert(entries, map[p] or { path = p, letter = "M" })
+  local active = {}
+  local total = 0
+  for _, g in ipairs(groups) do
+    if g.paths and #g.paths > 0 then
+      g.entries = ensure_entries(g.session, g.paths, g.entries)
+      table.insert(active, g)
+      total = total + #g.paths
     end
   end
+  if #active == 0 then return end
+  local manifest_lines = M.group_manifest_lines(active)
   layout.open_tab(VIEW, function(v)
     local manifest_buf = render.scratch("commit-manifest", { readonly = true, filetype = "svncommitmanifest" })
-    render.set_buffer(manifest_buf, render.build_lines(M.manifest_lines(entries)))
+    render.set_buffer(manifest_buf, render.build_lines(manifest_lines))
     local manifest_win = vim.api.nvim_get_current_win()
     vim.api.nvim_win_set_buf(manifest_win, manifest_buf)
     render.set_win_opts(manifest_win)
-    vim.api.nvim_win_set_height(manifest_win, math.min(#entries + 3, 12))
+    vim.api.nvim_win_set_height(manifest_win, math.min(#manifest_lines, 12))
     vim.cmd "belowright split"
     local msg_win = vim.api.nvim_get_current_win()
     local msg_buf = render.scratch("commit-message", { filetype = "svncommit" })
@@ -103,6 +137,8 @@ function M.open(session, paths, entries, on_done)
     })
 
     local submitting = false
+    local committed = 0
+    local revisions = {}
     local function warn(msg)
       vim.notify(msg, vim.log.levels.WARN, { title = "opensvn" })
     end
@@ -128,27 +164,38 @@ function M.open(session, paths, entries, on_done)
         return
       end
       submitting = true
-      render.winbar(msg_win, "SVN commit · committing…")
-      actions.commit(session, paths, msg, function(res)
-        submitting = false
-        if res.code ~= 0 then
-          render.winbar(msg_win, v.winbar .. " · failed")
-          local err = (res.stderr or "") .. (res.stdout or "")
-          local hint = "Commit failed. See details; retry after fixing the cause."
-          if err:find("E155011", 1, true) or err:find("E160028", 1, true) or err:find("out of date", 1, true) then
-            hint = "Working copy is out of date. Update (u), then retry this commit."
-          elseif err:find("E170001", 1, true) or err:find("authorization", 1, true) or err:find("认证", 1, true) then
-            hint = "Authentication failed. Run an svn command in a terminal once to cache credentials."
-          end
-          error_ui.show(res, hint)
+      local function step()
+        local g = active[committed + 1]
+        if not g then
+          submitting = false
+          messages.add(msg)
+          local revs = table.concat(revisions, ", ")
+          vim.notify(("Committed %d file(s)%s"):format(total, revs ~= "" and (" · " .. revs) or ""), vim.log.levels.INFO, { title = "opensvn" })
+          layout.close_view(VIEW)
+          if on_done then on_done() end
           return
         end
-        messages.add(msg)
-        local rev = res.revision and (" r" .. res.revision) or ""
-        vim.notify(("Committed%s (%d file(s))"):format(rev, #paths), vim.log.levels.INFO, { title = "opensvn" })
-        layout.close_view(VIEW)
-        if on_done then on_done() end
-      end)
+        render.winbar(msg_win, ("SVN commit · committing %d/%d…"):format(committed + 1, #active))
+        actions.commit(g.session, g.paths, msg, function(res)
+          if res.code ~= 0 then
+            submitting = false
+            render.winbar(msg_win, v.winbar .. " · failed")
+            local err = (res.stderr or "") .. (res.stdout or "")
+            local hint = "Commit failed. See details; retry after fixing the cause."
+            if err:find("E155011", 1, true) or err:find("E160028", 1, true) or err:find("out of date", 1, true) then
+              hint = "Working copy is out of date. Update (u), then retry this commit."
+            elseif err:find("E170001", 1, true) or err:find("authorization", 1, true) or err:find("认证", 1, true) then
+              hint = "Authentication failed. Run an svn command in a terminal once to cache credentials."
+            end
+            error_ui.show(res, hint)
+            return
+          end
+          committed = committed + 1
+          if res.revision then table.insert(revisions, "r" .. res.revision) end
+          step()
+        end)
+      end
+      step()
     end
     local fetching = false
     local function run_insert(found)
@@ -204,7 +251,7 @@ function M.open(session, paths, entries, on_done)
       if fetching then return end
       fetching = true
       render.winbar(msg_win, "SVN commit · loading recent messages…")
-      local ok = pcall(actions.log_recent, session, config.get().commit.message_history_size, on_log)
+      local ok = pcall(actions.log_recent, active[1].session, config.get().commit.message_history_size, on_log)
       if not ok then on_log({ code = -1 }, nil) end
     end
     for _, b in ipairs { manifest_buf, msg_buf } do
