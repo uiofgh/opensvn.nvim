@@ -10,11 +10,12 @@ CONTENTS                                                     *opensvn-contents*
   5. Workbench ...........................................|opensvn-workbench|
   6. Log view ............................................|opensvn-log|
   7. Commit ..............................................|opensvn-commit|
-  8. Blame ...............................................|opensvn-blame|
-  9. Signs ...............................................|opensvn-signs|
- 10. Conflicts ...........................................|opensvn-conflict|
- 11. Configuration .......................................|opensvn-config|
- 12. Notes ...............................................|opensvn-notes|
+  8. Properties ..........................................|opensvn-properties|
+  9. Blame ...............................................|opensvn-blame|
+ 10. Signs ...............................................|opensvn-signs|
+ 11. Conflicts ...........................................|opensvn-conflict|
+ 12. Configuration .......................................|opensvn-config|
+ 13. Notes ...............................................|opensvn-notes|
 
 ==============================================================================
 1. INTRODUCTION                                                *opensvn-intro*
@@ -91,6 +92,10 @@ buffer-local keys; map <Plug>s or the public API from your configuration.
 :SvnLogDir [path]       Directory-scoped log. Defaults to the current file's
                         directory, or the cwd.
 
+                                                                *:SvnProps*
+:SvnProps [path]        View/edit svn properties of a file or directory.
+                        Defaults to the current file, or the cwd.
+
                                                                  *:SvnBlame*
 :SvnBlame               Cycle blame mode: off -> current line -> whole file.
 
@@ -136,7 +141,7 @@ buffer-local keys; map <Plug>s or the public API from your configuration.
                                                                   *:SvnHelp*
 :SvnHelp [view]         Open the key-reference window. Without an argument the
                         full reference is shown; view is one of workbench,
-                        log, commit, blame, signs, conflict.
+                        log, commit, properties, blame, signs, conflict.
 
 Plug mappings:
   <Plug>(svn-workbench)   <Plug>(svn-log)       <Plug>(svn-log-repo)
@@ -168,6 +173,7 @@ preview on the right. Narrow terminals stack the diff below the list.
   s          mark the selected conflict resolved (accept working)
   L          open the log view (working-copy scope)
   P          open the parent working copy (nested checkouts; repeats climb)
+  p          open the property viewer/editor for the current entry
   Nested rows below status: X external, I ignored, ? unversioned, -> symlink
   <CR> on a nested row switches to that working copy
   za/zc/zo/zM/zR  fold controls
@@ -273,7 +279,27 @@ UTF-8 (`-F` plus `--encoding UTF-8`). Failures keep the message and open a
 persistent error buffer with a recovery hint.
 
 ==============================================================================
-8. BLAME                                                      *opensvn-blame*
+8. PROPERTIES                                                *opensvn-properties*
+
+`:SvnProps [path]`, `p` in the workbench, or <CR> on a row in the
+workbench's Property changes section opens a property tab: a property list
+above a read-only value panel.
+
+  <CR>/e      edit the selected property value
+  a           add a property (name prompt)
+  x           delete the selected property (confirmation)
+  r           reload the property list
+  <C-s>       (in the value panel) apply with svn propset -F
+  q           cancel the edit / close the view
+  Tab         cycle panes
+  ?           help
+
+Property changes are also listed in the workbench's "Property changes"
+section (P rows, informational). Nested working-copy entries are handled
+through their owning working copy.
+
+==============================================================================
+9. BLAME                                                      *opensvn-blame*
 
 `:SvnBlame` cycles off -> current line -> whole file. The mode is global:
 once enabled, entering any file buffer inside an SVN working copy applies the
@@ -291,7 +317,7 @@ mapped. Suggested signs mappings are listed in |opensvn-signs-keys|. Buffer
 writes invalidate the blame cache and refetch when blame is active.
 
 ==============================================================================
-9. SIGNS                                                      *opensvn-signs*
+10. SIGNS                                                      *opensvn-signs*
 
 Versioned files inside a working copy show line signs: add, change, delete,
 topdelete and changedelete. BASE is fetched once with `svn cat -r BASE` and
@@ -322,7 +348,7 @@ BASE is decoded with the buffer's 'fileencoding' (raw bytes when unset), so
 GBK/CRLF/keyword files round-trip safely.
 
 ==============================================================================
-10. CONFLICTS                                              *opensvn-conflict*
+11. CONFLICTS                                              *opensvn-conflict*
 
 Text conflicts open a merge tab:
 
@@ -342,7 +368,7 @@ Tree conflicts have no artifact files: the affected path is opened and the
 conflict can be marked resolved with `s` in the workbench (accept working).
 
 ==============================================================================
-11. CONFIGURATION                                            *opensvn-config*
+12. CONFIGURATION                                            *opensvn-config*
 
 >lua
   require("svn").setup {
@@ -372,7 +398,7 @@ Highlight groups are linked to standard groups and can be overridden through
 `highlights`.
 
 ==============================================================================
-12. NOTES                                                      *opensvn-notes*
+13. NOTES                                                      *opensvn-notes*
 
 Encoding: svn diff output is processed line by line. Valid UTF-8 is kept;
 otherwise GB18030/GBK are attempted; undecodable or binary lines show a

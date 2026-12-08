@@ -8,6 +8,7 @@ Requires Neovim ≥ 0.10 and the `svn` command-line client (≥ 1.8). No runtime
 
 - **Workbench** (`:Svn`): sectioned status (conflicts, modified, added, deleted, missing, unversioned), multi-select, per-entry diff preview, target commit, add/remove/revert. Nested working copies — `svn:externals` checkouts, ignored/unversioned checkouts and symlinks into foreign working copies — are listed at the bottom and opened with `<CR>`.
 - **Commit tab**: read-only file manifest, multi-line message editor, recent-message history, targeted `svn commit` of the selected paths only.
+- **Properties** (`:SvnProps` or `p` in the workbench): dedicated tab listing every property of the selected path (name + value, multi-line), with value editing (`<C-s>` runs `svn propset -F`), add (`a`) and delete (`x`). Property-modified paths also appear in a foldable **Property changes** workbench section.
 - **Log browser** (`:SvnLog`): file, directory, working-copy or external-working-copy history with paged loading. Wide layout: revision list (50%) and commit details/changed files share the top row; the selected file diff spans the full width below. Reverse-merge a whole revision or a single file from a revision.
 - **Blame** (`:SvnBlame`): cycle off → current line → whole file virtual text (author · date · revision · log excerpt); `gB` opens the blamed revision.
 - **Line signs**: gitsigns-style signs for versioned files (add/change/delete/topdelete/changedelete) updated live while typing from a cached BASE (`vim.diff`, no svn process per keystroke), optional `numhl`/`linehl`, `]c`/`[c` hunk navigation, floating hunk preview and undoable buffer-level reset. Unversioned, binary and oversized files are skipped.
@@ -92,6 +93,7 @@ Highlight groups (`SvnModified`, `SvnAdded`, `SvnConflict`, `SvnBlame`, `SvnDiff
 | `:Svn`, `:SvnStatus` | Open the status workbench for the current working copy |
 | `:SvnLog [path]` | Open the log view. From a file buffer the file scope is used; a directory path uses directory scope; otherwise the working-copy scope. `--dir` forces directory scope, `--repo` forces the working-copy root |
 | `:SvnLogDir [path]` | Directory-scoped log (defaults to the current file's directory, or the cwd) |
+| `:SvnProps [path]` | Open the property viewer/editor for a file or directory |
 | `:SvnBlame` | Cycle blame mode: off → current line → whole file |
 | `:SvnLineCommit` | Open the commit record of the line under the cursor (works without enabling blame) |
 | `:SvnUpdate` | Update the working copy to HEAD (`--accept postpone`) with streaming output |
@@ -127,6 +129,7 @@ Inside any TUI view, `?` opens that view's key help. `:SvnHelp` (no argument) op
 | `s` | Mark the selected conflict resolved (`accept working`) |
 | `L` | Open the log view (working-copy scope) |
 | `P` | Open the parent working copy (e.g. nested `script` → outer `project`); repeats climb further |
+| `p` | Open the property viewer/editor for the current entry |
 | `za` / `zc` / `zo` / `zM` / `zR` | Fold controls |
 | `?` / `q` | Help / close |
 
