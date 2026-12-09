@@ -64,7 +64,6 @@ local function available_width(st)
 end
 
 local function clear_marks(st)
-  st.rendered_mode = nil
   if vim.api.nvim_buf_is_valid(st.buf) then
     vim.api.nvim_buf_clear_namespace(st.buf, st.ns, 0, -1)
   end
@@ -99,26 +98,6 @@ local function render_current(st)
   elseif st.loading then
     set_mark(st, row, "blame loading…", "Comment")
   end
-  st.rendered_mode = "current"
-end
-
-local function render_full(st)
-  if st.mode ~= "full" then return end
-  clear_marks(st)
-  if not st.lines then
-    if st.loading then
-      local row = cursor_row(st)
-      if row then set_mark(st, row, "blame loading…", "Comment") end
-    end
-    return
-  end
-  local width = available_width(st)
-  for i, line in ipairs(st.lines) do
-    local msg = line.revision and st.messages[line.revision] or nil
-    local text = M.format(line, vim.tbl_extend("force", {}, st.opts, { max_width = width }), msg)
-    set_mark(st, i, text, line.is_local and "SvnBlameLocal" or "SvnBlame")
-  end
-  st.rendered_mode = "full"
 end
 
 local function fetch_messages(st)
@@ -150,11 +129,7 @@ local function fetch_messages(st)
       for _, entry in ipairs(entries) do
         st.messages[entry.revision] = entry.message
       end
-      if st.mode == "current" then
-        render_current(st)
-      elseif st.mode == "full" then
-        render_full(st)
-      end
+      if st.mode == "current" then render_current(st) end
     end,
   })
 end
@@ -171,7 +146,6 @@ local function fetch(st)
   st.loading = true
   st.messages = st.messages or {}
   if st.mode == "current" then render_current(st) end
-  if st.mode == "full" then render_full(st) end
   cli.run({ "blame", "--xml", "--", file }, {
     cwd = vim.fs.dirname(file),
     on_exit = function(res)
@@ -200,11 +174,7 @@ local function fetch(st)
       st.manual = false
       st.lines = lines
       st.messages = {}
-      if st.mode == "current" then
-        render_current(st)
-      elseif st.mode == "full" then
-        render_full(st)
-      end
+      if st.mode == "current" then render_current(st) end
       fetch_messages(st)
     end,
   })
@@ -249,7 +219,6 @@ local function setup_autocmds(st)
     callback = function()
       st.lines = nil
       st.messages = {}
-      st.rendered_mode = nil
       st.failed = false
       if M.global_mode ~= "off" then
         st.mode = M.global_mode
@@ -298,12 +267,7 @@ local function apply_buffer(buf, mode, manual)
   st.mode = mode
   st.manual = manual or false
   if st.lines then
-    if mode == "full" then
-      if st.rendered_mode ~= "full" then render_full(st) end
-    else
-      if st.rendered_mode == "full" then clear_marks(st) end
-      render_current(st)
-    end
+    render_current(st)
   else
     fetch(st)
   end
@@ -367,10 +331,6 @@ function M.cycle(buf)
     ensure_entry_autocmd()
     notify "Blame: current line (all file buffers)"
     apply_open_windows("current", buf, true)
-  elseif M.global_mode == "current" then
-    M.global_mode = "full"
-    notify "Blame: whole file (all file buffers)"
-    apply_open_windows("full", buf, false)
   else
     M.global_mode = "off"
     for _, st in pairs(states) do
@@ -426,11 +386,7 @@ function M.line_commit(buf)
       end
       st.lines = lines
       st.messages = st.messages or {}
-      if st.mode == "current" then
-        render_current(st)
-      elseif st.mode == "full" then
-        render_full(st)
-      end
+      if st.mode == "current" then render_current(st) end
       open_line_revision(buf, lines[row])
     end,
   })

@@ -75,9 +75,6 @@ describe("blame failure handling", function()
     if blame.global_mode == "current" then
       blame.cycle(buf)
     end
-    if blame.global_mode == "full" then
-      blame.cycle(buf)
-    end
     assert.are.equal("off", blame.global_mode)
     vim.api.nvim_buf_delete(buf, { force = true })
   end)
