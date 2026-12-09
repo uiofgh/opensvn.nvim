@@ -97,7 +97,7 @@ buffer-local keys; map <Plug>s or the public API from your configuration.
                         Defaults to the current file, or the cwd.
 
                                                                  *:SvnBlame*
-:SvnBlame               Cycle blame mode: off -> current line -> whole file.
+:SvnBlame               Toggle current-line blame off/on.
 
                                                            *:SvnLineCommit*
 :SvnLineCommit          Open the commit record of the line under the cursor.
@@ -303,7 +303,7 @@ through their owning working copy.
 ==============================================================================
 9. BLAME                                                      *opensvn-blame*
 
-`:SvnBlame` cycles off -> current line -> whole file. The mode is global:
+`:SvnBlame` toggles current-line blame off/on. The mode is global:
 once enabled, entering any file buffer inside an SVN working copy applies the
 active mode automatically. Buffers outside a working copy are skipped
 silently. Annotations show `author · date · revision · log excerpt`;

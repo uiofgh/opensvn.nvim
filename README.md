@@ -10,7 +10,7 @@ Requires Neovim ≥ 0.10 and the `svn` command-line client (≥ 1.8). No runtime
 - **Commit tab**: read-only file manifest, multi-line message editor, recent-message history, targeted `svn commit` of the selected paths only.
 - **Properties** (`:SvnProps` or `p` in the workbench): dedicated tab listing every property of the selected path (name + value, multi-line), with value editing (`<C-s>` runs `svn propset -F`), add (`a`) and delete (`x`). Property-modified paths also appear in a foldable **Property changes** workbench section.
 - **Log browser** (`:SvnLog`): file, directory, working-copy or external-working-copy history with paged loading. Wide layout: revision list (50%) and commit details/changed files share the top row; the selected file diff spans the full width below. Reverse-merge a whole revision or a single file from a revision.
-- **Blame** (`:SvnBlame`): cycle off → current line → whole file virtual text (author · date · revision · log excerpt); `gB` opens the blamed revision.
+- **Blame** (`:SvnBlame`): toggle current-line blame virtual text (`author · date · revision · log excerpt`); `gB` opens the blamed revision.
 - **Line signs**: gitsigns-style signs for versioned files (add/change/delete/topdelete/changedelete) updated live while typing from a cached BASE (`vim.diff`, no svn process per keystroke), optional `numhl`/`linehl`, `]c`/`[c` hunk navigation, floating hunk preview and undoable buffer-level reset. Unversioned, binary and oversized files are skipped.
 - **Update** (`:SvnUpdate` or `u` in the workbench): streaming `svn update --accept postpone`, conflict surfacing, manual remote check.
 - **Conflicts**: native Neovim diff layout with LOCAL/BASE/REMOTE panes and an editable merged result; quick `mine-full` / `base` / `theirs-full` accepts; tree conflicts can be marked resolved.
@@ -94,7 +94,7 @@ Highlight groups (`SvnModified`, `SvnAdded`, `SvnConflict`, `SvnBlame`, `SvnDiff
 | `:SvnLog [path]` | Open the log view. From a file buffer the file scope is used; a directory path uses directory scope; otherwise the working-copy scope. `--dir` forces directory scope, `--repo` forces the working-copy root |
 | `:SvnLogDir [path]` | Directory-scoped log (defaults to the current file's directory, or the cwd) |
 | `:SvnProps [path]` | Open the property viewer/editor for a file or directory |
-| `:SvnBlame` | Cycle blame mode: off → current line → whole file |
+| `:SvnBlame` | Toggle current-line blame off/on |
 | `:SvnLineCommit` | Open the commit record of the line under the cursor (works without enabling blame) |
 | `:SvnUpdate` | Update the working copy to HEAD (`--accept postpone`) with streaming output |
 | `:SvnRevert [paths…]` | Revert local changes (current file when no paths) with confirmation |
@@ -186,7 +186,7 @@ Reverse merges leave local modifications for review; they are not committed auto
 
 ## Blame
 
-- `:SvnBlame` cycles off → current line → whole file **globally**: once enabled, entering any file buffer inside an SVN working copy applies the active mode automatically. Buffers outside a working copy are skipped silently.
+- `:SvnBlame` toggles current-line blame **globally**: once enabled, entering any file buffer inside an SVN working copy applies the active mode automatically. Buffers outside a working copy are skipped silently.
 - **Open the commit of a specific line**: `:SvnLineCommit` (or map `<Plug>(svn-line-commit)`) works even when blame annotations are off — the plugin fetches that line's blame on demand and opens the revision in the log view. When annotations are enabled, the cached blame data is used.
 - Annotations show `author · date · revision · log excerpt`.
 - Uncommitted lines show `Uncommitted · local change`.
