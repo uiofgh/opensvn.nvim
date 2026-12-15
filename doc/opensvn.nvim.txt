@@ -115,6 +115,14 @@ buffer-local keys; map <Plug>s or the public API from your configuration.
                         fetched on demand. Map <Plug>(svn-line-commit) if you
                         want a key; no keymap is installed automatically.
 
+                                                              *:SvnBlamePrev*
+:SvnBlamePrev           Open the previous version (rN-1) of the file for the
+                        line under the cursor whose blame revision is rN, in
+                        a read-only view with current-line blame annotations.
+                        Works without enabling blame. Inside the view <BS>
+                        goes back to the newer version in history, q closes
+                        and ? opens help.
+
                                                                 *:SvnUpdate*
 :SvnUpdate              Update the working copy to HEAD with `--accept
                         postpone`, streaming output into a scratch split.
@@ -156,7 +164,7 @@ buffer-local keys; map <Plug>s or the public API from your configuration.
 Plug mappings:
   <Plug>(svn-workbench)   <Plug>(svn-log)       <Plug>(svn-log-repo)
   <Plug>(svn-log-dir)     <Plug>(svn-repo)      <Plug>(svn-blame-cycle)
-  <Plug>(svn-line-commit) <Plug>(svn-update)    <Plug>(svn-revert)
+  <Plug>(svn-line-commit) <Plug>(svn-blame-prev) <Plug>(svn-update) <Plug>(svn-revert)
   <Plug>(svn-resolve)     <Plug>(svn-check-remote) <Plug>(svn-help)
   <Plug>(svn-hunk-next)   <Plug>(svn-hunk-prev) <Plug>(svn-hunk-preview)
   <Plug>(svn-hunk-reset)  <Plug>(svn-buffer-reset) <Plug>(svn-signs-toggle)
@@ -356,6 +364,13 @@ To open the commit of a specific line, run `:SvnLineCommit` or map
 fetches the line's blame on demand and opens the revision in the log view
 (using cached data when annotations are enabled).
 
+For the previous version of the line's revision rN, run `:SvnBlamePrev` (or
+map <Plug>(svn-blame-prev)). It opens the file at revision rN-1 in a read-only
+view tab with current-line blame annotations. Running it again inside the
+view walks further back; <BS> returns to the newer version in history, q
+closes the view and ? opens help. Uncommitted lines and lines without an
+earlier version notify instead.
+
 opensvn.nvim never maps keys in file buffers; only its own TUI views are
 mapped. Suggested signs mappings are listed in |opensvn-signs-keys|. Buffer
 writes invalidate the blame cache and refetch when blame is active.
@@ -434,7 +449,7 @@ conflict can be marked resolved with `s` in the workbench (accept working).
     encoding = { fallback = { "gb18030", "gbk" }, binary = "placeholder" },
     commit = { message_history_size = 50 }, -- also the `svn log -l` count used by `gh`
     update = { accept = "postpone", keep_output = false },
-    keymaps = { workbench = true, log = true, commit = true, repo = true },
+    keymaps = { workbench = true, log = true, commit = true, repo = true, blame_prev = true },
     highlights = {},
   }
 <

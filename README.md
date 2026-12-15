@@ -11,7 +11,7 @@ Requires Neovim ≥ 0.10 and the `svn` command-line client (≥ 1.8). No runtime
 - **Properties** (`:SvnProps` or `p` in the workbench): dedicated tab listing every property of the selected path (name + value, multi-line), with value editing (`<C-s>` runs `svn propset -F`), add (`a`) and delete (`x`). Property-modified paths also appear in a foldable **Property changes** workbench section.
 - **Log browser** (`:SvnLog`): file, directory, working-copy or external-working-copy history with paged loading. Wide layout: revision list (50%) and commit details/changed files share the top row; the selected file diff spans the full width below. Reverse-merge a whole revision or a single file from a revision.
 - **Repository browser** (`:SvnRepo [url]`, `B` in the workbench/log): read-only repository tree at HEAD or a chosen revision. Lazy per-directory listing, file content preview (syntax highlighted, binary/oversize placeholders), URL yank and URL-scoped log view. Works from a working copy or a bare repository URL.
-- **Blame** (`:SvnBlame`): toggle current-line blame virtual text (`author · date · revision · log excerpt`); `gB` opens the blamed revision.
+- **Blame** (`:SvnBlame`): toggle current-line blame virtual text (`author · date · revision · log excerpt`); `gB` opens the blamed revision; `:SvnBlamePrev` traces the current line back to the previous version in a read-only annotated view.
 - **Line signs**: gitsigns-style signs for versioned files (add/change/delete/topdelete/changedelete) updated live while typing from a cached BASE (`vim.diff`, no svn process per keystroke), optional `numhl`/`linehl`, `]c`/`[c` hunk navigation, floating hunk preview and undoable buffer-level reset. Unversioned, binary and oversized files are skipped.
 - **Update** (`:SvnUpdate` or `u` in the workbench): streaming `svn update --accept postpone`, conflict surfacing, manual remote check.
 - **Conflicts**: native Neovim diff layout with LOCAL/BASE/REMOTE panes and an editable merged result; quick `mine-full` / `base` / `theirs-full` accepts; tree conflicts can be marked resolved.
@@ -33,13 +33,14 @@ With lazy.nvim from GitHub:
 {
   "uiofgh/opensvn.nvim",
   config = function() require("svn").setup() end,
-  cmd = { "Svn", "SvnLog", "SvnRepo", "SvnBlame", "SvnUpdate", "SvnRevert", "SvnResolve", "SvnCheckRemote" },
+  cmd = { "Svn", "SvnLog", "SvnRepo", "SvnBlame", "SvnBlamePrev", "SvnUpdate", "SvnRevert", "SvnResolve", "SvnCheckRemote" },
   keys = {
     { "<leader>gv", "<cmd>Svn<cr>", desc = "SVN workbench" },
     { "<leader>gl", "<cmd>SvnLog --repo<cr>", desc = "SVN log (WC/external root)" },
     { "<leader>gL", "<cmd>SvnLog<cr>", desc = "SVN log (file)" },
     { "<leader>gD", "<cmd>SvnLogDir<cr>", desc = "SVN log (current directory)" },
     { "<leader>gb", "<cmd>SvnBlame<cr>", desc = "SVN blame cycle" },
+    { "<leader>gB", "<cmd>SvnBlamePrev<cr>", desc = "SVN blame previous version" },
     { "<leader>gu", "<cmd>SvnUpdate<cr>", desc = "SVN update" },
   },
 }
@@ -81,7 +82,7 @@ require("svn").setup {
   encoding = { fallback = { "gb18030", "gbk" }, binary = "placeholder" },
   commit = { message_history_size = 50 }, -- also the `svn log -l` count used by `gh`
   update = { accept = "postpone", keep_output = false },
-  keymaps = { workbench = true, log = true, commit = true, repo = true },
+  keymaps = { workbench = true, log = true, commit = true, repo = true, blame_prev = true },
   highlights = {},
 }
 ```
@@ -99,6 +100,7 @@ Highlight groups (`SvnModified`, `SvnAdded`, `SvnConflict`, `SvnBlame`, `SvnDiff
 | `:SvnProps [path]` | Open the property viewer/editor for a file or directory |
 | `:SvnBlame` | Toggle current-line blame off/on |
 | `:SvnLineCommit` | Open the commit record of the line under the cursor (works without enabling blame) |
+| `:SvnBlamePrev` | Open the previous version (rN-1) of the file for the cursor line's blame revision rN in a read-only annotated view |
 | `:SvnUpdate` | Update the working copy to HEAD (`--accept postpone`) with streaming output |
 | `:SvnRevert [paths…]` | Revert local changes (current file when no paths) with confirmation |
 | `:SvnAdd [paths…]` | `svn add` paths (directories are added recursively) |
@@ -111,7 +113,7 @@ Highlight groups (`SvnModified`, `SvnAdded`, `SvnConflict`, `SvnBlame`, `SvnDiff
 
 Inside any TUI view, `?` opens that view's key help. `:SvnHelp` (no argument) opens the full reference, including commands, all view keymaps and blame.
 
-`<Plug>` mappings: `<Plug>(svn-workbench)`, `<Plug>(svn-log)`, `<Plug>(svn-log-repo)`, `<Plug>(svn-log-dir)`, `<Plug>(svn-repo)`, `<Plug>(svn-blame-cycle)`, `<Plug>(svn-line-commit)`, `<Plug>(svn-update)`, `<Plug>(svn-revert)`, `<Plug>(svn-resolve)`, `<Plug>(svn-check-remote)`, `<Plug>(svn-help)`, `<Plug>(svn-hunk-next)`, `<Plug>(svn-hunk-prev)`, `<Plug>(svn-hunk-preview)`, `<Plug>(svn-hunk-reset)`, `<Plug>(svn-buffer-reset)`, `<Plug>(svn-signs-toggle)`.
+`<Plug>` mappings: `<Plug>(svn-workbench)`, `<Plug>(svn-log)`, `<Plug>(svn-log-repo)`, `<Plug>(svn-log-dir)`, `<Plug>(svn-repo)`, `<Plug>(svn-blame-cycle)`, `<Plug>(svn-line-commit)`, `<Plug>(svn-blame-prev)`, `<Plug>(svn-update)`, `<Plug>(svn-revert)`, `<Plug>(svn-resolve)`, `<Plug>(svn-check-remote)`, `<Plug>(svn-help)`, `<Plug>(svn-hunk-next)`, `<Plug>(svn-hunk-prev)`, `<Plug>(svn-hunk-preview)`, `<Plug>(svn-hunk-reset)`, `<Plug>(svn-buffer-reset)`, `<Plug>(svn-signs-toggle)`.
 
 ## Workbench keys
 
@@ -213,6 +215,7 @@ Rows show `▸` for directories, a human-readable size for files, and the last-c
 
 - `:SvnBlame` toggles current-line blame **globally**: once enabled, entering any file buffer inside an SVN working copy applies the active mode automatically. Buffers outside a working copy are skipped silently.
 - **Open the commit of a specific line**: `:SvnLineCommit` (or map `<Plug>(svn-line-commit)`) works even when blame annotations are off — the plugin fetches that line's blame on demand and opens the revision in the log view. When annotations are enabled, the cached blame data is used.
+- **Blame previous version**: `:SvnBlamePrev` (or map `<Plug>(svn-blame-prev)`) opens the file at revision rN-1 for the cursor line's blame revision rN in a read-only view tab with current-line blame annotations. Running it again inside the view walks further back; `<BS>` returns to the newer version in history, `q` closes the view and `?` opens help. Uncommitted lines and lines with no earlier version notify instead. Works without enabling blame.
 - Annotations show `author · date · revision · log excerpt`.
 - Uncommitted lines show `Uncommitted · local change`.
 - No keymap is installed for this; wire `<Plug>(svn-line-commit)` in your config (see Suggested mappings).
@@ -250,6 +253,7 @@ Unversioned files, binary content and buffers over `signs.max_file_length` never
 
 ```lua
 vim.keymap.set("n", "gB", "<Plug>(svn-line-commit)", { desc = "SVN commit for current line" })
+vim.keymap.set("n", "<leader>gB", "<Plug>(svn-blame-prev)", { desc = "SVN blame previous version" })
 -- Only act in SVN working copies; do nothing elsewhere (gitsigns keeps ]c/[c in git repos).
 local function svn(buf, fn)
   local ok, b = pcall(require, "svn.buffer")
