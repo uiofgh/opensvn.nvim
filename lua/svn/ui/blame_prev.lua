@@ -355,7 +355,6 @@ function M.prev(buf)
     open_previous(name, st.lines[row], from, false)
     return
   end
-  notify "Loading previous version…"
   local gen = state.gen + 1
   state.gen = gen
   cli.run({ "blame", "--xml", "--", name }, {
