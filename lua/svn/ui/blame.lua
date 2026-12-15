@@ -54,13 +54,18 @@ function M.format(line, opts, message)
   return text
 end
 
-local function available_width(st)
-  local width = st.opts.max_width or 60
-  local win = vim.fn.bufwinid(st.buf)
+function M.annotation_width(buf, opts)
+  opts = opts or config.get().blame
+  local width = opts.max_width or 60
+  local win = vim.fn.bufwinid(buf)
   if win ~= -1 then
     width = math.min(width, math.max(20, vim.api.nvim_win_get_width(win) - 8))
   end
   return width
+end
+
+local function available_width(st)
+  return M.annotation_width(st.buf, st.opts)
 end
 
 local function clear_marks(st)
@@ -100,17 +105,20 @@ local function render_current(st)
   end
 end
 
-local function fetch_messages(st)
-  local seen, list = {}, {}
-  for _, line in pairs(st.lines or {}) do
-    if line.revision and not seen[line.revision] then
-      seen[line.revision] = true
-      table.insert(list, line.revision)
-    end
+function M.fetch_messages(file, revisions, cb)
+  local unique = {}
+  for _, rev in ipairs(revisions or {}) do
+    if rev then unique[rev] = true end
   end
-  if #list == 0 then return end
+  local list = {}
+  for rev in pairs(unique) do
+    table.insert(list, rev)
+  end
   table.sort(list)
-  local file = vim.api.nvim_buf_get_name(st.buf)
+  if #list == 0 then
+    if cb then cb {} end
+    return
+  end
   local args = { "log", "--xml" }
   for _, rev in ipairs(list) do
     table.insert(args, "-r")
@@ -118,20 +126,36 @@ local function fetch_messages(st)
   end
   table.insert(args, "--")
   table.insert(args, file)
-  local gen = st.gen
   cli.run(args, {
     cwd = vim.fs.dirname(file),
     on_exit = function(res)
-      if gen ~= st.gen then return end
       if res.code ~= 0 then return end
       local ok, entries = pcall(log_model.parse, res.stdout)
       if not ok then return end
+      local messages = {}
       for _, entry in ipairs(entries) do
-        st.messages[entry.revision] = entry.message
+        messages[entry.revision] = entry.message
       end
-      if st.mode == "current" then render_current(st) end
+      if cb then cb(messages) end
     end,
   })
+end
+
+local function fetch_messages(st)
+  local list = {}
+  for _, line in pairs(st.lines or {}) do
+    if line.revision then table.insert(list, line.revision) end
+  end
+  if #list == 0 then return end
+  local file = vim.api.nvim_buf_get_name(st.buf)
+  local gen = st.gen
+  M.fetch_messages(file, list, function(messages)
+    if gen ~= st.gen then return end
+    for rev, msg in pairs(messages) do
+      st.messages[rev] = msg
+    end
+    if st.mode == "current" then render_current(st) end
+  end)
 end
 
 local function fetch(st)
