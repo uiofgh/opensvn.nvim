@@ -343,4 +343,28 @@ describe("repository browser", function()
     assert.is_true(helpers.wait_for(function() return #lctx.revisions > 0 end))
     assert.are.equal(2, lctx.revisions[1].revision)
   end)
+
+  it("opens the browser from the workbench and log view with B", function()
+    local env = seed_repo()
+    local sess = open_session(env.wc)
+    require("svn.ui.workbench").open_session(sess)
+    local wb = layout.valid "workbench"
+    assert.is_truthy(wb and wb.ctx)
+    assert.is_true(helpers.wait_for(function() return wb.ctx.list_buf ~= nil end))
+    press(wb.ctx.list_win, "B")
+    local view = layout.valid "repo"
+    assert.is_truthy(view)
+    assert.are.equal(sess, view.ctx.session)
+    assert.is_true(helpers.wait_for(function() return #view.ctx.entries == 4 end))
+    layout.close_view "repo"
+    require("svn.ui.log").open(sess, { scope = "wc" })
+    local lv = layout.valid "log"
+    assert.is_truthy(lv and lv.ctx)
+    assert.is_true(helpers.wait_for(function() return #lv.ctx.revisions > 0 end))
+    press(lv.ctx.list_win, "B")
+    local view2 = layout.valid "repo"
+    assert.is_truthy(view2)
+    assert.are.equal(sess, view2.ctx.session)
+    assert.are.equal("/", view2.ctx.path)
+  end)
 end)
