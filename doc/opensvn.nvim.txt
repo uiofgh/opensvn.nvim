@@ -9,13 +9,14 @@ CONTENTS                                                     *opensvn-contents*
   4. Commands ............................................|opensvn-commands|
   5. Workbench ...........................................|opensvn-workbench|
   6. Log view ............................................|opensvn-log|
-  7. Commit ..............................................|opensvn-commit|
-  8. Properties ..........................................|opensvn-properties|
-  9. Blame ...............................................|opensvn-blame|
- 10. Signs ...............................................|opensvn-signs|
- 11. Conflicts ...........................................|opensvn-conflict|
- 12. Configuration .......................................|opensvn-config|
- 13. Notes ...............................................|opensvn-notes|
+  7. Repository browser ..................................|opensvn-repo|
+  8. Commit ..............................................|opensvn-commit|
+  9. Properties ..........................................|opensvn-properties|
+ 10. Blame ...............................................|opensvn-blame|
+ 11. Signs ...............................................|opensvn-signs|
+ 12. Conflicts ...........................................|opensvn-conflict|
+ 13. Configuration .......................................|opensvn-config|
+ 14. Notes ...............................................|opensvn-notes|
 
 ==============================================================================
 1. INTRODUCTION                                                *opensvn-intro*
@@ -25,6 +26,8 @@ opensvn.nvim is an SVN TUI for Neovim built on Neovim 0.10+ features and the
 
   - a status workbench with selection, diff preview and targeted commits;
   - file/working-copy log browsing with reverse-merge;
+  - a read-only repository browser (:SvnRepo) with lazy directory listing
+    and file preview;
   - blame virtual text;
   - gitsigns-style line signs with hunk navigation, preview and reset;
   - update with streaming output;
@@ -92,6 +95,11 @@ buffer-local keys; map <Plug>s or the public API from your configuration.
 :SvnLogDir [path]       Directory-scoped log. Defaults to the current file's
                         directory, or the cwd.
 
+                                                                  *:SvnRepo*
+:SvnRepo [url]          Open the read-only repository browser. From a working
+                        copy (or local path argument) starts at the repository
+                        root; a URL argument works without a working copy.
+
                                                                 *:SvnProps*
 :SvnProps [path]        View/edit svn properties of a file or directory.
                         Defaults to the current file, or the cwd.
@@ -141,15 +149,15 @@ buffer-local keys; map <Plug>s or the public API from your configuration.
                                                                   *:SvnHelp*
 :SvnHelp [view]         Open the key-reference window. Without an argument the
                         full reference is shown; view is one of workbench,
-                        log, commit, properties, blame, signs, conflict.
+                        log, repo, commit, properties, blame, signs, conflict.
 
 Plug mappings:
   <Plug>(svn-workbench)   <Plug>(svn-log)       <Plug>(svn-log-repo)
-  <Plug>(svn-log-dir)     <Plug>(svn-blame-cycle) <Plug>(svn-line-commit)
-  <Plug>(svn-update)      <Plug>(svn-revert)    <Plug>(svn-resolve)
-  <Plug>(svn-check-remote) <Plug>(svn-help)     <Plug>(svn-hunk-next)
-  <Plug>(svn-hunk-prev)   <Plug>(svn-hunk-preview) <Plug>(svn-hunk-reset)
-  <Plug>(svn-buffer-reset) <Plug>(svn-signs-toggle)
+  <Plug>(svn-log-dir)     <Plug>(svn-repo)      <Plug>(svn-blame-cycle)
+  <Plug>(svn-line-commit) <Plug>(svn-update)    <Plug>(svn-revert)
+  <Plug>(svn-resolve)     <Plug>(svn-check-remote) <Plug>(svn-help)
+  <Plug>(svn-hunk-next)   <Plug>(svn-hunk-prev) <Plug>(svn-hunk-preview)
+  <Plug>(svn-hunk-reset)  <Plug>(svn-buffer-reset) <Plug>(svn-signs-toggle)
 
 ==============================================================================
 5. WORKBENCH                                              *opensvn-workbench*
@@ -172,6 +180,7 @@ preview on the right. Narrow terminals stack the diff below the list.
   R          revert selected/current local changes
   s          mark the selected conflict resolved (accept working)
   L          open the log view (working-copy scope)
+  B          open the repository browser (repository root)
   P          open the parent working copy (nested checkouts; repeats climb)
   p          open the property viewer/editor for the current entry
   I          ignore the current unversioned entry (exact name, recursive,
@@ -233,6 +242,7 @@ file/directory path.
   R           reverse-merge the selected revision into the working copy
   gf          reverse-merge the selected file from that revision only
   y           yank the revision
+  B           open the repository browser
   r           reload (keeps an active search)
   ? / q       help / close
 
@@ -262,7 +272,34 @@ local modifications. They are never committed automatically. A mixed-revision
 working copy must be updated first (svn reports E195020).
 
 ==============================================================================
-7. COMMIT                                                    *opensvn-commit*
+7. REPOSITORY BROWSER                                         *opensvn-repo*
+
+`:SvnRepo [url]` (or `B` in the workbench/log) opens a read-only repository
+browser. Wide terminals show the directory list on the left and the file
+preview on the right; narrow terminals stack them. Directories load lazily
+with `svn list --xml --depth immediates`; files are previewed with `svn cat`
+at the browsed revision (syntax highlighted, binary and oversize files show
+placeholders, over `repo.preview_max_bytes`). The header and winbar show the
+current path and `@HEAD` or `@r<N>`.
+
+                                                          *opensvn-repo-keys*
+  j / k            move selection (preview follows)
+  l / -> / <CR>    enter the selected directory; on a file focus the preview
+  h / <- / -       parent directory (stops at the repository root)
+  @                choose revision (empty or HEAD = latest)
+  r                reload the current directory
+  y                yank the selected entry URL (url@rev when pinned)
+  L                open the selected path's log view in URL scope
+  <Tab>            cycle panes
+  ? / q            help / close
+
+`L` opens a URL-scoped log. It works without a working copy; session keys
+there (`u`, `R`, `gf`) notify when no working copy is available. With a
+working copy present they keep acting on it, and `P` switches back to the
+working-copy scope.
+
+==============================================================================
+8. COMMIT                                                    *opensvn-commit*
 
 `c` in the workbench opens a commit tab with a read-only manifest and a
 multi-line message buffer.
@@ -281,7 +318,7 @@ UTF-8 (`-F` plus `--encoding UTF-8`). Failures keep the message and open a
 persistent error buffer with a recovery hint.
 
 ==============================================================================
-8. PROPERTIES                                                *opensvn-properties*
+9. PROPERTIES                                                *opensvn-properties*
 
 `:SvnProps [path]`, `p` in the workbench, or <CR> on a row in the
 workbench's Property changes section opens a property tab: a property list
@@ -301,7 +338,7 @@ section (P rows, informational). Nested working-copy entries are handled
 through their owning working copy.
 
 ==============================================================================
-9. BLAME                                                      *opensvn-blame*
+10. BLAME                                                     *opensvn-blame*
 
 `:SvnBlame` toggles current-line blame off/on. The mode is global:
 once enabled, entering any file buffer inside an SVN working copy applies the
@@ -319,7 +356,7 @@ mapped. Suggested signs mappings are listed in |opensvn-signs-keys|. Buffer
 writes invalidate the blame cache and refetch when blame is active.
 
 ==============================================================================
-10. SIGNS                                                      *opensvn-signs*
+11. SIGNS                                                     *opensvn-signs*
 
 Versioned files inside a working copy show line signs: add, change, delete,
 topdelete and changedelete. BASE is fetched once with `svn cat -r BASE` and
@@ -350,7 +387,7 @@ BASE is decoded with the buffer's 'fileencoding' (raw bytes when unset), so
 GBK/CRLF/keyword files round-trip safely.
 
 ==============================================================================
-11. CONFLICTS                                              *opensvn-conflict*
+12. CONFLICTS                                              *opensvn-conflict*
 
 Text conflicts open a merge tab:
 
@@ -370,14 +407,15 @@ Tree conflicts have no artifact files: the affected path is opened and the
 conflict can be marked resolved with `s` in the workbench (accept working).
 
 ==============================================================================
-12. CONFIGURATION                                            *opensvn-config*
+13. CONFIGURATION                                            *opensvn-config*
 
 >lua
   require("svn").setup {
     cli = { binary = "svn", non_interactive = true },
-    ui = { sidebar_ratio = 0.4, log_list_ratio = 0.5, min_split_width = 100, min_log_split_width = 120 },
+    ui = { sidebar_ratio = 0.4, log_list_ratio = 0.5, repo_list_ratio = 0.5, min_split_width = 100, min_log_split_width = 120 },
     status = { show_unversioned = true, show_ignored = false, refresh_on_write = true, debounce_ms = 300 },
     log = { page_size = 100, search_page_size = 500, search_max_windows = 5, auto_load = true },
+    repo = { preview_max_bytes = 524288, debounce_ms = 120 },
     blame = { delay_ms = 150, max_width = 60, date_format = "%Y-%m-%d", excerpt_chars = 48 },
     signs = {
       enable = true,
@@ -391,7 +429,7 @@ conflict can be marked resolved with `s` in the workbench (accept working).
     encoding = { fallback = { "gb18030", "gbk" }, binary = "placeholder" },
     commit = { message_history_size = 50 }, -- also the `svn log -l` count used by `gh`
     update = { accept = "postpone", keep_output = false },
-    keymaps = { workbench = true, log = true, commit = true },
+    keymaps = { workbench = true, log = true, commit = true, repo = true },
     highlights = {},
   }
 <
@@ -400,7 +438,7 @@ Highlight groups are linked to standard groups and can be overridden through
 `highlights`.
 
 ==============================================================================
-13. NOTES                                                      *opensvn-notes*
+14. NOTES                                                      *opensvn-notes*
 
 Encoding: svn diff output is processed line by line. Valid UTF-8 is kept;
 otherwise GB18030/GBK are attempted; undecodable or binary lines show a
