@@ -294,4 +294,53 @@ describe("repository browser", function()
     press(ctx.list_win, "y")
     assert.are.equal(env.url .. "/a.txt@1", vim.fn.getreg "+")
   end)
+
+  it("opens a URL-scoped log from the selected entry with L", function()
+    local env = seed_repo()
+    local sess = open_session(env.wc)
+    repo.open { session = sess }
+    local ctx = layout.valid("repo").ctx
+    assert.is_true(helpers.wait_for(function() return #ctx.entries == 4 end))
+    move(ctx, "G")
+    assert.is_true(helpers.wait_for(function()
+      return ctx.selected_entry and ctx.selected_entry.name == "a.txt"
+    end))
+    press(ctx.list_win, "L")
+    local log_view = layout.valid "log"
+    assert.is_truthy(log_view)
+    local lctx = log_view.ctx
+    assert.are.equal("url", lctx.scope)
+    assert.are.equal(env.url .. "/a.txt", lctx.target_url)
+    assert.are.equal(sess, lctx.session)
+    assert.is_true(helpers.wait_for(function() return #lctx.revisions > 0 end))
+    assert.are.equal(2, lctx.revisions[1].revision)
+    vim.api.nvim_set_current_win(lctx.list_win)
+    vim.api.nvim_feedkeys("P", "x", false)
+    assert.is_true(helpers.wait_for(function()
+      return lctx.scope == "wc" and lctx.target_url == sess.url
+    end))
+  end)
+
+  it("browses from a URL without a working copy", function()
+    local env = seed_repo()
+    repo.open { url = env.url, cwd = env.dir }
+    assert.is_true(helpers.wait_for(function() return layout.valid "repo" ~= nil end))
+    local view = layout.valid "repo"
+    local ctx = view.ctx
+    assert.is_nil(ctx.session)
+    assert.is_true(helpers.wait_for(function() return #ctx.entries == 4 end))
+    assert.are.equal("/", ctx.path)
+    move(ctx, "G")
+    assert.is_true(helpers.wait_for(function()
+      return ctx.selected_entry and ctx.selected_entry.name == "a.txt"
+    end))
+    press(ctx.list_win, "L")
+    local log_view = layout.valid "log"
+    assert.is_truthy(log_view)
+    local lctx = log_view.ctx
+    assert.is_nil(lctx.session)
+    assert.are.equal("url", lctx.scope)
+    assert.is_true(helpers.wait_for(function() return #lctx.revisions > 0 end))
+    assert.are.equal(2, lctx.revisions[1].revision)
+  end)
 end)

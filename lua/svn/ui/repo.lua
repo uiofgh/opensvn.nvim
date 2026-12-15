@@ -337,6 +337,21 @@ local function yank_url(ctx)
   vim.notify("Yanked " .. url, vim.log.levels.INFO, { title = "opensvn" })
 end
 
+local function open_log(ctx)
+  local entry = ctx.selected_entry
+  if not entry then
+    vim.notify("Select an entry first", vim.log.levels.WARN, { title = "opensvn" })
+    return
+  end
+  require("svn.ui.log").open(ctx.session, {
+    scope = "url",
+    url = entry.url,
+    repo_root = ctx.repo_root,
+    cwd = ctx.cwd,
+    label = M.relative_path(ctx.repo_root, entry.url),
+  })
+end
+
 local function setup_keymaps(ctx)
   local function map(buf, lhs, fn, desc)
     vim.keymap.set("n", lhs, fn, { buffer = buf, silent = true, nowait = true, desc = desc })
@@ -351,6 +366,7 @@ local function setup_keymaps(ctx)
     map(buf, "@", function() prompt_revision(ctx) end, "Choose revision")
     map(buf, "r", function() reload(ctx) end, "Reload directory")
     map(buf, "y", function() yank_url(ctx) end, "Yank URL")
+    map(buf, "L", function() open_log(ctx) end, "Open path log")
     map(buf, "q", close, "Close")
     map(buf, "<Tab>", function() layout.focus_cycle(panes) end, "Cycle panes")
     map(buf, "<S-Tab>", function() layout.focus_reverse_cycle(panes) end, "Cycle panes")
@@ -470,17 +486,33 @@ function M.open(opts)
   opts = opts or {}
   if layout.valid(VIEW) then layout.close_view(VIEW) end
   local session = opts.session
-  if not session then
+  if session then
+    start(new_ctx {
+      session = session,
+      repo_root = trim_slash(session.repo_root),
+      url = trim_slash(session.repo_root),
+      revision = opts.revision,
+      cwd = session.root,
+    })
+    return
+  end
+  if not opts.url then
     vim.notify("SvnRepo needs a working copy or a repository URL", vim.log.levels.ERROR, { title = "opensvn" })
     return
   end
-  start(new_ctx {
-    session = session,
-    repo_root = trim_slash(session.repo_root),
-    url = trim_slash(session.repo_root),
-    revision = opts.revision,
-    cwd = session.root,
-  })
+  local cwd = opts.cwd or vim.uv.cwd()
+  actions.repo_info(cwd, opts.url, function(res, info)
+    if not info then
+      error_ui.show(res, "Unable to open repository URL. Check the URL and network access.")
+      return
+    end
+    start(new_ctx {
+      repo_root = trim_slash(info.repo_root),
+      url = trim_slash(info.url),
+      revision = opts.revision,
+      cwd = cwd,
+    })
+  end)
 end
 
 return M
