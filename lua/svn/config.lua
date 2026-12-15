@@ -19,7 +19,7 @@ M.defaults = {
   encoding = { fallback = { "gb18030", "gbk" }, binary = "placeholder" },
   commit = { message_history_size = 50 },
   update = { accept = "postpone", keep_output = false },
-  keymaps = { workbench = true, log = true, commit = true, repo = true },
+  keymaps = { workbench = true, log = true, commit = true, repo = true, blame_prev = true },
   highlights = {},
 }
 
