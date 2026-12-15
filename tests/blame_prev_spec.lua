@@ -1,4 +1,5 @@
 local blame_prev = require "svn.ui.blame_prev"
+local blame = require "svn.ui.blame"
 local helpers = require "tests.helpers"
 local layout = require "svn.ui.layout"
 
@@ -205,5 +206,24 @@ describe("blame_prev view", function()
     assert.is_nil(layout.valid "blame-prev")
     assert.is_true(helpers.wait_for(function() return st.buf == nil and st.idx == 0 end))
     assert.are.same({}, st.entries)
+  end)
+
+  it("opens the line commit from the previous-version view", function()
+    vim.cmd("edit " .. vim.fn.fnameescape(env.wc .. "/a.txt"))
+    local buf = vim.api.nvim_get_current_buf()
+    vim.api.nvim_win_set_cursor(0, { 4, 0 })
+    blame_prev.prev(buf)
+    assert.is_true(helpers.wait_for(function()
+      local v = layout.valid "blame-prev"
+      return v and v.ctx and v.ctx.idx == 1 and v.ctx.entries[1] ~= nil
+    end))
+    local st = layout.valid("blame-prev").ctx
+    vim.api.nvim_win_set_cursor(st.win, { 2, 0 })
+    blame.line_commit(st.buf)
+    local opened = helpers.wait_for(function()
+      local v = layout.valid "log"
+      return v and v.ctx and v.ctx.pinned_rev == 2
+    end)
+    assert.is_true(opened)
   end)
 end)

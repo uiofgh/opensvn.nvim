@@ -204,7 +204,7 @@ local function fetch(st)
   })
 end
 
-local function open_line_revision(buf, line)
+local function open_line_revision(file, line)
   if not line then
     notify "No blame information for this line"
     return
@@ -213,7 +213,6 @@ local function open_line_revision(buf, line)
     notify "Uncommitted line has no revision"
     return
   end
-  local file = vim.api.nvim_buf_get_name(buf)
   require("svn.session").open(file, function(err, sess)
     if err then
       notify("Not an svn working copy", vim.log.levels.ERROR)
@@ -368,6 +367,12 @@ end
 function M.line_commit(buf)
   if not buf or buf == 0 then buf = vim.api.nvim_get_current_buf() end
   require("svn").ensure_setup()
+  local prev = require "svn.ui.blame_prev"
+  local prev_file, prev_line = prev.view_line(buf)
+  if prev_file then
+    open_line_revision(prev_file, prev_line)
+    return
+  end
   local name = vim.api.nvim_buf_get_name(buf)
   if name == "" or vim.bo[buf].buftype ~= "" then
     notify("Line commit needs a file buffer", vim.log.levels.WARN)
@@ -383,7 +388,7 @@ function M.line_commit(buf)
   local st = state_for(buf)
   st.opts = config.get().blame
   if st.lines then
-    open_line_revision(buf, st.lines[row])
+    open_line_revision(name, st.lines[row])
     return
   end
   if st.loading then
@@ -411,7 +416,7 @@ function M.line_commit(buf)
       st.lines = lines
       st.messages = st.messages or {}
       if st.mode == "current" then render_current(st) end
-      open_line_revision(buf, lines[row])
+      open_line_revision(name, lines[row])
     end,
   })
 end
