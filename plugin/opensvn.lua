@@ -159,6 +159,10 @@ local function line_commit()
   require("svn.ui.blame").line_commit(0)
 end
 
+local function blame_prev()
+  require("svn.ui.blame_prev").prev(vim.api.nvim_get_current_buf())
+end
+
 local function update()
   open_session(current_path(), function(sess)
     local config = require("svn.config")
@@ -426,6 +430,7 @@ local commands = {
   { "SvnRepo", repo, { nargs = "?" } },
   { "SvnBlame", blame_cycle, {} },
   { "SvnLineCommit", line_commit, {} },
+  { "SvnBlamePrev", blame_prev, {} },
   { "SvnUpdate", update, {} },
   { "SvnRevert", revert, { nargs = "*", complete = "file" } },
   { "SvnAdd", add, { nargs = "*", complete = "file" } },
@@ -462,6 +467,7 @@ vim.keymap.set("n", "<Plug>(svn-log-dir)", function() vim.cmd "SvnLogDir" end, {
 vim.keymap.set("n", "<Plug>(svn-repo)", function() vim.cmd "SvnRepo" end, { desc = "opensvn repository browser" })
 vim.keymap.set("n", "<Plug>(svn-blame-cycle)", function() vim.cmd "SvnBlame" end, { desc = "opensvn blame cycle" })
 vim.keymap.set("n", "<Plug>(svn-line-commit)", function() vim.cmd "SvnLineCommit" end, { desc = "opensvn commit of current line" })
+vim.keymap.set("n", "<Plug>(svn-blame-prev)", function() vim.cmd "SvnBlamePrev" end, { desc = "opensvn blame previous version" })
 vim.keymap.set("n", "<Plug>(svn-update)", function() vim.cmd "SvnUpdate" end, { desc = "opensvn update" })
 vim.keymap.set("n", "<Plug>(svn-revert)", function() vim.cmd "SvnRevert" end, { desc = "opensvn revert" })
 vim.keymap.set("n", "<Plug>(svn-resolve)", function() vim.cmd "SvnResolve" end, { desc = "opensvn resolve" })
