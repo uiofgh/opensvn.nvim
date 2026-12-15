@@ -226,4 +226,72 @@ describe("repository browser", function()
       return buf_text(ctx.list_buf):find("Empty directory", 1, true) ~= nil
     end))
   end)
+
+  it("switches revisions, validates input and yanks URLs", function()
+    local env = seed_repo()
+    local sess = open_session(env.wc)
+    repo.open { session = sess }
+    local ctx = layout.valid("repo").ctx
+    assert.is_true(helpers.wait_for(function() return #ctx.entries == 4 end))
+    move(ctx, "G")
+    assert.is_true(helpers.wait_for(function()
+      return ctx.selected_entry and ctx.selected_entry.name == "a.txt"
+    end))
+    assert.is_true(helpers.wait_for(function()
+      return buf_text(ctx.preview_buf):find("hello v2", 1, true) ~= nil
+    end))
+
+    local orig_input = vim.ui.input
+    vim.ui.input = function(_, cb) cb("1") end
+    press(ctx.list_win, "@")
+    vim.ui.input = orig_input
+    assert.is_true(helpers.wait_for(function() return ctx.revision == 1 end))
+    assert.is_true(helpers.wait_for(function()
+      local h = vim.api.nvim_buf_get_lines(ctx.list_buf, 0, 1, false)[1]
+      return ctx.entries[1] ~= nil and h:find("@r1", 1, true) ~= nil
+    end))
+    move(ctx, "G")
+    assert.is_true(helpers.wait_for(function()
+      return ctx.selected_entry and ctx.selected_entry.name == "a.txt"
+    end))
+    assert.is_true(helpers.wait_for(function()
+      local text = buf_text(ctx.preview_buf)
+      return text:find("hello v1", 1, true) ~= nil and text:find("hello v2", 1, true) == nil
+    end))
+
+    local notes = {}
+    local orig_notify = vim.notify
+    vim.notify = function(msg) table.insert(notes, msg) end
+    vim.ui.input = function(_, cb) cb("not-a-rev") end
+    press(ctx.list_win, "@")
+    vim.ui.input = orig_input
+    vim.notify = orig_notify
+    assert.are.equal(1, ctx.revision)
+    assert.is_true(#notes > 0 and notes[1]:find("Invalid revision", 1, true) ~= nil)
+
+    vim.ui.input = function(_, cb) cb("") end
+    press(ctx.list_win, "@")
+    vim.ui.input = orig_input
+    assert.is_true(helpers.wait_for(function() return ctx.revision == nil end))
+    assert.is_true(helpers.wait_for(function() return #ctx.entries == 4 end))
+
+    vim.fn.setreg("+", "")
+    move(ctx, "G")
+    assert.is_true(helpers.wait_for(function()
+      return ctx.selected_entry and ctx.selected_entry.name == "a.txt"
+    end))
+    press(ctx.list_win, "y")
+    assert.are.equal(env.url .. "/a.txt", vim.fn.getreg "+")
+    vim.ui.input = function(_, cb) cb("1") end
+    press(ctx.list_win, "@")
+    vim.ui.input = orig_input
+    assert.is_true(helpers.wait_for(function() return ctx.revision == 1 end))
+    assert.is_true(helpers.wait_for(function() return ctx.entries[1] ~= nil end))
+    move(ctx, "G")
+    assert.is_true(helpers.wait_for(function()
+      return ctx.selected_entry and ctx.selected_entry.name == "a.txt"
+    end))
+    press(ctx.list_win, "y")
+    assert.are.equal(env.url .. "/a.txt@1", vim.fn.getreg "+")
+  end)
 end)

@@ -294,6 +294,49 @@ local function go_up(ctx)
   enter_dir(ctx, parent)
 end
 
+local function reload(ctx)
+  local key = rev_label(ctx) .. "|" .. ctx.url
+  ctx.list_cache[key] = nil
+  ctx.preview_cache = {}
+  load_dir(ctx)
+end
+
+local function prompt_revision(ctx)
+  vim.ui.input({
+    prompt = "Repository revision (empty or HEAD = latest): ",
+    default = ctx.revision and tostring(ctx.revision) or "HEAD",
+  }, function(input)
+    if input == nil then return end
+    input = vim.trim(input)
+    local rev
+    if input == "" or input:upper() == "HEAD" then
+      rev = nil
+    elseif input:match "^%d+$" and tonumber(input) > 0 then
+      rev = tonumber(input)
+    else
+      vim.notify("Invalid revision: " .. input, vim.log.levels.WARN, { title = "opensvn" })
+      return
+    end
+    if rev == ctx.revision then return end
+    ctx.revision = rev
+    ctx.list_cache = {}
+    ctx.preview_cache = {}
+    load_dir(ctx)
+  end)
+end
+
+local function yank_url(ctx)
+  local entry = ctx.selected_entry
+  if not entry then
+    vim.notify("Select an entry first", vim.log.levels.WARN, { title = "opensvn" })
+    return
+  end
+  local url = entry.url
+  if ctx.revision then url = url .. "@" .. ctx.revision end
+  vim.fn.setreg("+", url)
+  vim.notify("Yanked " .. url, vim.log.levels.INFO, { title = "opensvn" })
+end
+
 local function setup_keymaps(ctx)
   local function map(buf, lhs, fn, desc)
     vim.keymap.set("n", lhs, fn, { buffer = buf, silent = true, nowait = true, desc = desc })
@@ -305,6 +348,9 @@ local function setup_keymaps(ctx)
   end
   local function common(buf)
     map(buf, "?", function() help.open "repo" end, "Help")
+    map(buf, "@", function() prompt_revision(ctx) end, "Choose revision")
+    map(buf, "r", function() reload(ctx) end, "Reload directory")
+    map(buf, "y", function() yank_url(ctx) end, "Yank URL")
     map(buf, "q", close, "Close")
     map(buf, "<Tab>", function() layout.focus_cycle(panes) end, "Cycle panes")
     map(buf, "<S-Tab>", function() layout.focus_reverse_cycle(panes) end, "Cycle panes")
