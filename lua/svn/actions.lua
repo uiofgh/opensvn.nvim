@@ -2,6 +2,7 @@ local cli = require "svn.cli"
 local xml = require "svn.xml"
 local log_model = require "svn.model.log"
 local props_model = require "svn.model.props"
+local list_model = require "svn.model.list"
 local signs = require "svn.signs"
 
 local M = {}
@@ -341,6 +342,66 @@ function M.prop_delete(session, path, name, cb)
   session:run_mutation({ "propdel", "--", name, path }, nil, function(res)
     if cb then cb(res) end
   end)
+end
+
+local function rev_arg(rev)
+  if rev == nil then return "HEAD" end
+  return tostring(rev)
+end
+
+function M.repo_info(cwd, url, cb)
+  cli.run({ "info", "--xml", "--", url }, {
+    cwd = cwd,
+    on_exit = function(res)
+      if res.code ~= 0 then
+        if cb then cb(res, nil) end
+        return
+      end
+      local ok, root = pcall(xml.parse, res.stdout)
+      if not ok then
+        if cb then cb({ code = -1, stderr = root, stdout = "" }, nil) end
+        return
+      end
+      local entry = xml.find(root, "entry")
+      local repo = entry and xml.find(entry, "repository")
+      local repo_root = xml.text(xml.find(repo, "root"))
+      local resolved_url = xml.text(xml.find(entry, "url"))
+      if repo_root == "" or resolved_url == "" then
+        if cb then
+          cb({ code = -1, stderr = "Unable to resolve repository information for " .. url, stdout = "" }, nil)
+        end
+        return
+      end
+      if cb then cb(res, { url = resolved_url, repo_root = repo_root }) end
+    end,
+  })
+end
+
+function M.list_url(cwd, url, rev, cb)
+  cli.run({ "list", "--xml", "--depth", "immediates", "-r", rev_arg(rev), "--", url }, {
+    cwd = cwd,
+    on_exit = function(res)
+      if res.code ~= 0 then
+        if cb then cb(res, nil) end
+        return
+      end
+      local ok, parsed = pcall(list_model.parse, res.stdout)
+      if not ok then
+        if cb then cb({ code = -1, stderr = parsed, stdout = "" }, nil) end
+        return
+      end
+      if cb then cb(res, parsed) end
+    end,
+  })
+end
+
+function M.cat_url(cwd, url, rev, cb)
+  cli.run({ "cat", "-r", rev_arg(rev), "--", url }, {
+    cwd = cwd,
+    on_exit = function(res)
+      if cb then cb(res) end
+    end,
+  })
 end
 
 return M
