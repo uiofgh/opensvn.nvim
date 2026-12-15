@@ -367,4 +367,94 @@ describe("repository browser", function()
     assert.are.equal(sess, view2.ctx.session)
     assert.are.equal("/", view2.ctx.path)
   end)
+
+  it("falls back to the working copy URL when the repository root is not readable", function()
+    local env = helpers.create_repo()
+    vim.fn.mkdir(env.wc .. "/trunk/sub", "p")
+    vim.fn.writefile({ "hello" }, env.wc .. "/trunk/a.txt")
+    helpers.sh({ "svn", "add", "trunk" }, { cwd = env.wc })
+    helpers.sh({ "svn", "commit", "-q", "-m", "r1" }, { cwd = env.wc })
+    local wc2 = env.dir .. "/wc-trunk"
+    helpers.sh({ "svn", "checkout", "-q", env.url .. "/trunk", wc2 })
+    local sess = open_session(wc2)
+    assert.are.equal(env.url, sess.repo_root)
+    assert.are.equal(env.url .. "/trunk", sess.url)
+
+    local actions = require "svn.actions"
+    local orig = actions.list_url
+    actions.list_url = function(cwd, url, rev, cb)
+      if url == sess.repo_root then
+        cb({ code = 1, stderr = "svn: E175013: Access to '/repo/!svn/rvr/2' forbidden\n", stdout = "" }, nil)
+        return
+      end
+      return orig(cwd, url, rev, cb)
+    end
+    local notes = {}
+    local orig_notify = vim.notify
+    vim.notify = function(msg) table.insert(notes, msg) end
+    local ok, err = pcall(function()
+      repo.open { session = sess }
+      local view = layout.valid "repo"
+      assert.is_truthy(view)
+      local ctx = view.ctx
+      assert.is_true(helpers.wait_for(function() return #ctx.entries == 2 end))
+      assert.are.equal("/trunk", ctx.path)
+      assert.are.equal(sess.url, ctx.url)
+      assert.are.equal("sub", ctx.entries[1].name)
+      assert.are.equal("a.txt", ctx.entries[2].name)
+    end)
+    actions.list_url = orig
+    vim.notify = orig_notify
+    assert.is_true(ok, tostring(err))
+    local found = false
+    for _, m in ipairs(notes) do
+      if m:find("Repository root", 1, true) then found = true end
+    end
+    assert.is_true(found)
+  end)
+
+  it("keeps the current directory when navigating to an inaccessible directory fails", function()
+    local env = seed_repo()
+    local sess = open_session(env.wc)
+    repo.open { session = sess }
+    local ctx = layout.valid("repo").ctx
+    assert.is_true(helpers.wait_for(function() return #ctx.entries == 4 end))
+    move(ctx, "j")
+    move(ctx, "j")
+    assert.is_true(helpers.wait_for(function()
+      return ctx.selected_entry and ctx.selected_entry.name == "trunk"
+    end))
+    press(ctx.list_win, "l")
+    assert.is_true(helpers.wait_for(function() return ctx.path == "/trunk" and #ctx.entries == 2 end))
+
+    local actions = require "svn.actions"
+    local orig = actions.list_url
+    actions.list_url = function(cwd, url, rev, cb)
+      if url == sess.repo_root .. "/trunk/sub" then
+        cb({ code = 1, stderr = "svn: E175013: Access forbidden\nmore detail", stdout = "" }, nil)
+        return
+      end
+      return orig(cwd, url, rev, cb)
+    end
+    local notes = {}
+    local orig_notify = vim.notify
+    vim.notify = function(msg) table.insert(notes, msg) end
+    press(ctx.list_win, "l")
+    local ok, err = pcall(function()
+      assert.is_true(helpers.wait_for(function()
+        for _, m in ipairs(notes) do
+          if m:find("Cannot open /trunk/sub", 1, true) then return true end
+        end
+        return false
+      end))
+      assert.are.equal("/trunk", ctx.path)
+      assert.are.equal(sess.repo_root .. "/trunk", ctx.url)
+      assert.are.equal(2, #ctx.entries)
+      assert.are.equal("sub", ctx.entries[1].name)
+      assert.are.equal(2, vim.api.nvim_win_get_cursor(ctx.list_win)[1])
+    end)
+    actions.list_url = orig
+    vim.notify = orig_notify
+    assert.is_true(ok, tostring(err))
+  end)
 end)

@@ -228,37 +228,102 @@ local function select_first(ctx)
   end
 end
 
-local function load_dir(ctx)
-  local key = rev_label(ctx) .. "|" .. ctx.url
+local function error_line(res)
+  local text = vim.trim((res and res.stderr) or "")
+  return text:match "[^\n]+" or "request failed"
+end
+
+local function current_origin(ctx)
+  return {
+    url = ctx.url,
+    path = ctx.path,
+    entries = ctx.entries,
+    selected_entry = ctx.selected_entry,
+    selected_url = ctx.selected_url,
+    cursor_line = vim.api.nvim_win_is_valid(ctx.list_win) and vim.api.nvim_win_get_cursor(ctx.list_win)[1] or nil,
+  }
+end
+
+local function load_dir(ctx, origin)
+  local target_url = ctx.url
+  local key = rev_label(ctx) .. "|" .. target_url
   ctx.list_gen = (ctx.list_gen or 0) + 1
   local gen = ctx.list_gen
-  ctx.selected_entry, ctx.selected_url = nil, nil
   ctx.preview_gen = (ctx.preview_gen or 0) + 1
+  if not origin then
+    ctx.selected_entry, ctx.selected_url = nil, nil
+  end
   local cached = ctx.list_cache[key]
   if cached then
+    ctx.url = target_url
+    ctx.path = M.relative_path(ctx.repo_root, ctx.url)
+    if not origin or origin.url ~= target_url then
+      ctx.selected_entry, ctx.selected_url = nil, nil
+    end
     ctx.entries = cached
     ctx.list_error = false
     ctx.loading_list = false
+    ctx.fallback_url = nil
     render_list(ctx)
     select_first(ctx)
     return
   end
-  ctx.entries = {}
   ctx.list_error = false
   ctx.loading_list = true
+  if origin then
+    -- Keep the previous directory visible while the target loads.
+    ctx.url = origin.url
+    ctx.path = origin.path
+    ctx.entries = origin.entries
+  else
+    ctx.entries = {}
+  end
   render_list(ctx)
-  render_preview(ctx, { lines = { "Loading directory…" } })
-  actions.list_url(ctx.cwd, ctx.url, ctx.revision, function(res, parsed)
+  if not origin then render_preview(ctx, { lines = { "Loading directory…" } }) end
+  actions.list_url(ctx.cwd, target_url, ctx.revision, function(res, parsed)
     if gen ~= ctx.list_gen then return end
     if not layout.valid(VIEW) then return end
     ctx.loading_list = false
     if not parsed then
+      if ctx.fallback_url and target_url == ctx.repo_root then
+        local fallback = ctx.fallback_url
+        ctx.fallback_url = nil
+        ctx.url = fallback
+        ctx.path = M.relative_path(ctx.repo_root, ctx.url)
+        vim.notify("Repository root is not accessible; opened " .. ctx.path, vim.log.levels.INFO, { title = "opensvn" })
+        load_dir(ctx, origin)
+        return
+      end
+      if origin then
+        ctx.url = origin.url
+        ctx.path = origin.path
+        ctx.entries = origin.entries
+        ctx.selected_entry = origin.selected_entry
+        ctx.selected_url = origin.selected_url
+        ctx.list_error = false
+        render_list(ctx)
+        if origin.cursor_line and vim.api.nvim_win_is_valid(ctx.list_win) then
+          pcall(vim.api.nvim_win_set_cursor, ctx.list_win, { origin.cursor_line, 0 })
+        end
+        vim.notify(
+          ("Cannot open %s: %s"):format(M.relative_path(ctx.repo_root, target_url), error_line(res)),
+          vim.log.levels.WARN,
+          { title = "opensvn" }
+        )
+        return
+      end
       ctx.list_error = true
       ctx.entries = {}
       render_list(ctx)
       render_preview(ctx, { lines = { "Listing failed" } })
       error_ui.show(res, "Repository listing failed. Check network/repository access.")
       return
+    end
+    ctx.fallback_url = nil
+    ctx.url = target_url
+    ctx.path = M.relative_path(ctx.repo_root, ctx.url)
+    if not origin or origin.url ~= target_url then
+      ctx.selected_entry, ctx.selected_url = nil, nil
     end
     local entries = list_model.sort(parsed.entries or {})
     ctx.list_cache[key] = entries
@@ -279,9 +344,10 @@ end
 local function enter_dir(ctx, url)
   url = trim_slash(url)
   if url == ctx.url then return end
+  local origin = current_origin(ctx)
   ctx.url = url
   ctx.path = M.relative_path(ctx.repo_root, ctx.url)
-  load_dir(ctx)
+  load_dir(ctx, origin)
 end
 
 local function go_up(ctx)
@@ -298,7 +364,7 @@ local function reload(ctx)
   local key = rev_label(ctx) .. "|" .. ctx.url
   ctx.list_cache[key] = nil
   ctx.preview_cache = {}
-  load_dir(ctx)
+  load_dir(ctx, current_origin(ctx))
 end
 
 local function prompt_revision(ctx)
@@ -487,13 +553,17 @@ function M.open(opts)
   if layout.valid(VIEW) then layout.close_view(VIEW) end
   local session = opts.session
   if session then
-    start(new_ctx {
+    local repo_root = trim_slash(session.repo_root)
+    local wc_url = trim_slash(session.url)
+    local ctx = new_ctx {
       session = session,
-      repo_root = trim_slash(session.repo_root),
-      url = trim_slash(session.repo_root),
+      repo_root = repo_root,
+      url = repo_root,
       revision = opts.revision,
       cwd = session.root,
-    })
+    }
+    if wc_url ~= "" and wc_url ~= repo_root then ctx.fallback_url = wc_url end
+    start(ctx)
     return
   end
   if not opts.url then

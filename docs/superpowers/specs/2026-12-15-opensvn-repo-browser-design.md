@@ -28,6 +28,10 @@ revision, search/filter in the list.
 - Workbench `B` and log view `B`: open the browser from the current session,
   starting at `session.repo_root` (a session-less URL-scope log opens at its
   target URL instead).
+- When the repository root is not readable (path-based authz, `svn list`
+  fails), the initial listing automatically falls back to `session.url` (the
+  working-copy URL) and informs the user; a failed directory navigation keeps
+  the previous directory/listing and notifies instead of clearing the view.
 - A failed URL resolution shows the existing error view and opens no tab.
 
 ## Context and data flow

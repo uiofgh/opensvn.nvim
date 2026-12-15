@@ -95,7 +95,7 @@ Highlight groups (`SvnModified`, `SvnAdded`, `SvnConflict`, `SvnBlame`, `SvnDiff
 | `:Svn`, `:SvnStatus` | Open the status workbench for the current working copy |
 | `:SvnLog [path]` | Open the log view. From a file buffer the file scope is used; a directory path uses directory scope; otherwise the working-copy scope. `--dir` forces directory scope, `--repo` forces the working-copy root |
 | `:SvnLogDir [path]` | Directory-scoped log (defaults to the current file's directory, or the cwd) |
-| `:SvnRepo [url]` | Read-only repository browser. From a working copy starts at the repository root; a URL argument works without a working copy; a local path argument resolves its working copy |
+| `:SvnRepo [url]` | Read-only repository browser. From a working copy starts at the repository root (falls back to the working-copy URL when the root is not readable); a URL argument works without a working copy; a local path argument resolves its working copy |
 | `:SvnProps [path]` | Open the property viewer/editor for a file or directory |
 | `:SvnBlame` | Toggle current-line blame off/on |
 | `:SvnLineCommit` | Open the commit record of the line under the cursor (works without enabling blame) |
@@ -181,7 +181,7 @@ Reverse merges leave local modifications for review; they are not committed auto
 
 ## Repository browser
 
-`:SvnRepo [url]` (or `B` in the workbench/log) opens a read-only repository browser at the repository root (or at the given URL, which works without a working copy). Wide terminals show the directory list on the left and the file preview on the right; narrow terminals stack them. Each directory is fetched lazily with `svn list --xml --depth immediates`, so large repositories stay fast. The list header and winbar show the current path and `@HEAD` or `@r<N>`.
+`:SvnRepo [url]` (or `B` in the workbench/log) opens a read-only repository browser at the repository root (or at the given URL, which works without a working copy). When the repository root is not readable (path-based authz), it falls back to the working-copy URL and notifies. Wide terminals show the directory list on the left and the file preview on the right; narrow terminals stack them. Each directory is fetched lazily with `svn list --xml --depth immediates`, so large repositories stay fast. The list header and winbar show the current path and `@HEAD` or `@r<N>`. Failed directory navigation (for example climbing into a forbidden parent) keeps the previous listing and notifies instead of leaving an empty error view.
 
 | Key | Action |
 |---|---|
