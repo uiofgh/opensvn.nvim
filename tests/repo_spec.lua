@@ -44,3 +44,186 @@ describe("repo model.list", function()
     assert.are.equal("zeta.txt", entries[4].name)
   end)
 end)
+
+local session = require "svn.session"
+local layout = require "svn.ui.layout"
+local repo = require "svn.ui.repo"
+local config = require "svn.config"
+
+local function open_session(path)
+  local done, s = false, nil
+  session.open(path, function(_, sess)
+    s = sess
+    done = true
+  end)
+  assert.is_true(helpers.wait_for(function() return done end))
+  return s
+end
+
+local function buf_text(buf)
+  return table.concat(vim.api.nvim_buf_get_lines(buf, 0, -1, false), "\n")
+end
+
+local function press(win, lhs)
+  vim.api.nvim_set_current_win(win)
+  vim.api.nvim_feedkeys(lhs, "x", false)
+end
+
+local function move(ctx, lhs)
+  vim.api.nvim_set_current_win(ctx.list_win)
+  vim.api.nvim_feedkeys(lhs, "x", false)
+  vim.api.nvim_exec_autocmds("CursorMoved", { buffer = ctx.list_buf })
+end
+
+local function seed_repo()
+  local env = helpers.create_repo()
+  vim.fn.mkdir(env.wc .. "/trunk/sub", "p")
+  vim.fn.mkdir(env.wc .. "/branches", "p")
+  vim.fn.mkdir(env.wc .. "/empty", "p")
+  vim.fn.writefile({ "hello v1" }, env.wc .. "/a.txt")
+  vim.fn.writefile({ "lib" }, env.wc .. "/trunk/sub/lib.txt")
+  vim.fn.writefile({ "return 1" }, env.wc .. "/trunk/main.lua")
+  helpers.sh({ "svn", "add", "trunk", "branches", "empty", "a.txt" }, { cwd = env.wc })
+  helpers.sh({ "svn", "commit", "-q", "-m", "r1 layout" }, { cwd = env.wc })
+  helpers.sh({ "svn", "update", "-q" }, { cwd = env.wc })
+  vim.fn.writefile({ "hello v2" }, env.wc .. "/a.txt")
+  helpers.sh({ "svn", "commit", "-q", "-m", "r2 update" }, { cwd = env.wc })
+  helpers.sh({ "svn", "update", "-q" }, { cwd = env.wc })
+  return env
+end
+
+describe("repository browser", function()
+  if not helpers.has_svn() then
+    pending "svn/svnadmin not available"
+    return
+  end
+
+  after_each(function()
+    for _, name in ipairs { "repo", "log", "workbench" } do
+      if layout.valid(name) then layout.close_view(name) end
+    end
+    vim.cmd "silent! tabonly"
+    vim.cmd "silent! only"
+    config.setup {}
+  end)
+
+  it("lists root directories first and previews files with filetype", function()
+    local env = seed_repo()
+    local sess = open_session(env.wc)
+    repo.open { session = sess }
+    local view = layout.valid "repo"
+    assert.is_truthy(view)
+    local ctx = view.ctx
+    assert.are.equal("svnrepo", vim.bo[ctx.list_buf].filetype)
+    assert.is_true(helpers.wait_for(function() return #ctx.entries == 4 end))
+    assert.are.equal("/", ctx.path)
+    assert.are.equal("branches", ctx.entries[1].name)
+    assert.are.equal("empty", ctx.entries[2].name)
+    assert.are.equal("trunk", ctx.entries[3].name)
+    assert.are.equal("a.txt", ctx.entries[4].name)
+    assert.are.equal("dir", ctx.entries[1].kind)
+    assert.are.equal("file", ctx.entries[4].kind)
+    local header = vim.api.nvim_buf_get_lines(ctx.list_buf, 0, 1, false)[1]
+    assert.is_truthy(header:find("Repo / @HEAD", 1, true))
+    assert.is_truthy(buf_text(ctx.list_buf):find("▸ trunk/", 1, true))
+
+    move(ctx, "G")
+    assert.is_true(helpers.wait_for(function()
+      return ctx.selected_entry and ctx.selected_entry.name == "a.txt"
+    end))
+    assert.is_true(helpers.wait_for(function()
+      return buf_text(ctx.preview_buf):find("hello v2", 1, true) ~= nil
+    end))
+
+    move(ctx, "3k")
+    assert.is_true(helpers.wait_for(function() return ctx.selected_entry and ctx.selected_entry.name == "branches" end))
+    assert.is_true(helpers.wait_for(function()
+      return buf_text(ctx.preview_buf):find("Directory /branches", 1, true) ~= nil
+    end))
+  end)
+
+  it("enters directories, climbs back and shows lua filetype", function()
+    local env = seed_repo()
+    local sess = open_session(env.wc)
+    repo.open { session = sess }
+    local ctx = layout.valid("repo").ctx
+    assert.is_true(helpers.wait_for(function() return #ctx.entries == 4 end))
+    move(ctx, "j")
+    move(ctx, "j")
+    assert.is_true(helpers.wait_for(function()
+      return ctx.selected_entry and ctx.selected_entry.name == "trunk"
+    end))
+    press(ctx.list_win, "l")
+    assert.is_true(helpers.wait_for(function() return ctx.path == "/trunk" and #ctx.entries == 2 end))
+    assert.are.equal("sub", ctx.entries[1].name)
+    assert.are.equal("main.lua", ctx.entries[2].name)
+    move(ctx, "j")
+    assert.is_true(helpers.wait_for(function()
+      return ctx.selected_entry and ctx.selected_entry.name == "main.lua"
+    end))
+    assert.is_true(helpers.wait_for(function()
+      return buf_text(ctx.preview_buf):find("return 1", 1, true) ~= nil
+    end))
+    assert.are.equal("lua", vim.bo[ctx.preview_buf].filetype)
+    press(ctx.list_win, "h")
+    assert.is_true(helpers.wait_for(function()
+      return ctx.path == "/" and ctx.entries[1] and ctx.entries[1].name == "branches"
+    end))
+    local notes = {}
+    local orig_notify = vim.notify
+    vim.notify = function(msg) table.insert(notes, msg) end
+    press(ctx.list_win, "h")
+    vim.notify = orig_notify
+    assert.are.equal("/", ctx.path)
+    assert.is_true(#notes > 0 and notes[1]:find("repository root", 1, true) ~= nil)
+  end)
+
+  it("shows empty directories and binary/oversize placeholders", function()
+    local env = helpers.create_repo()
+    vim.fn.writefile({ "x" }, env.wc .. "/small.txt")
+    local big = {}
+    for i = 1, 40 do table.insert(big, "line " .. i) end
+    vim.fn.writefile(big, env.wc .. "/big.txt")
+    local fd = vim.uv.fs_open(env.wc .. "/bin.dat", "w", 420)
+    vim.uv.fs_write(fd, "ab\0cd", 0)
+    vim.uv.fs_close(fd)
+    vim.fn.mkdir(env.wc .. "/emptydir", "p")
+    helpers.sh({ "svn", "add", "small.txt", "big.txt", "bin.dat", "emptydir" }, { cwd = env.wc })
+    helpers.sh({ "svn", "commit", "-q", "-m", "r1" }, { cwd = env.wc })
+    helpers.sh({ "svn", "update", "-q" }, { cwd = env.wc })
+
+    config.setup { repo = { preview_max_bytes = 64 } }
+    local sess = open_session(env.wc)
+    repo.open { session = sess }
+    local ctx = layout.valid("repo").ctx
+    assert.is_true(helpers.wait_for(function() return #ctx.entries == 4 end))
+    -- sorted: emptydir/, big.txt, bin.dat, small.txt
+    assert.are.equal("emptydir", ctx.entries[1].name)
+    assert.are.equal("big.txt", ctx.entries[2].name)
+    assert.are.equal("bin.dat", ctx.entries[3].name)
+    assert.are.equal("small.txt", ctx.entries[4].name)
+    move(ctx, "j")
+    assert.is_true(helpers.wait_for(function()
+      return ctx.selected_entry and ctx.selected_entry.name == "big.txt"
+    end))
+    assert.is_true(helpers.wait_for(function()
+      return buf_text(ctx.preview_buf):find("File too large to preview", 1, true) ~= nil
+    end))
+    move(ctx, "j")
+    assert.is_true(helpers.wait_for(function()
+      return ctx.selected_entry and ctx.selected_entry.name == "bin.dat"
+    end))
+    assert.is_true(helpers.wait_for(function()
+      return buf_text(ctx.preview_buf):find("[binary file", 1, true) ~= nil
+    end))
+    move(ctx, "2k")
+    assert.is_true(helpers.wait_for(function()
+      return ctx.selected_entry and ctx.selected_entry.name == "emptydir"
+    end))
+    press(ctx.list_win, "l")
+    assert.is_true(helpers.wait_for(function() return ctx.path == "/emptydir" end))
+    assert.is_true(helpers.wait_for(function()
+      return buf_text(ctx.list_buf):find("Empty directory", 1, true) ~= nil
+    end))
+  end)
+end)

@@ -10,6 +10,7 @@ local links = {
   SvnExternal = "Number",
   SvnMissing = "DiagnosticWarn",
   SvnHeader = "Title",
+  SvnDirectory = "Directory",
   SvnRevision = "Number",
   SvnAuthor = "Identifier",
   SvnDate = "Comment",
