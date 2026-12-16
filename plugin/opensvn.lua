@@ -99,6 +99,52 @@ local function open_log_dir(args)
   end)
 end
 
+local function repo(args)
+  ensure()
+  local arg = args and args.args and vim.trim(args.args) or ""
+  if arg == "" then
+    open_session(current_path(), function(sess)
+      require("svn.ui.repo").open { session = sess }
+    end)
+    return
+  end
+  if arg:match "^%a[%w+.-]*://" then
+    require("svn.ui.repo").open { url = arg }
+    return
+  end
+  open_session(vim.fn.fnamemodify(arg, ":p"), function(sess)
+    require("svn.ui.repo").open { session = sess }
+  end)
+end
+
+local function relative_to(root, abs)
+  local r = vim.uv.fs_realpath(root) or root
+  local a = vim.uv.fs_realpath(abs) or abs
+  if a == r then return "." end
+  if a:sub(1, #r + 1) == r .. "/" then return a:sub(#r + 2) end
+  return nil
+end
+
+local function properties(args)
+  ensure()
+  local raw = args.args ~= "" and vim.trim(args.args) or nil
+  local path = raw and vim.fn.fnamemodify(raw, ":p") or current_path()
+  require("svn.session").open(path, function(err, sess)
+    if err then
+      notify("Not an svn working copy: " .. vim.trim(err.stderr or ""), vim.log.levels.ERROR)
+      return
+    end
+    local abs = vim.fn.fnamemodify(path, ":p")
+    if abs ~= "/" then abs = abs:gsub("/+$", "") end
+    local rel = relative_to(sess.root, abs)
+    if not rel then
+      notify("Path is outside the working copy: " .. abs, vim.log.levels.ERROR)
+      return
+    end
+    require("svn.ui.properties").open(sess, rel, vim.fn.fnamemodify(abs, ":~"))
+  end)
+end
+
 local function blame_cycle()
   local buf = vim.api.nvim_get_current_buf()
   local name = vim.api.nvim_buf_get_name(buf)
@@ -111,6 +157,22 @@ end
 
 local function line_commit()
   require("svn.ui.blame").line_commit(0)
+end
+
+local function blame_prev()
+  require("svn.ui.blame_prev").prev(vim.api.nvim_get_current_buf())
+end
+
+local function switch_command(args)
+  local url = args and args.args and vim.trim(args.args) or ""
+  open_session(current_path(), function(sess)
+    local switch_ui = require "svn.ui.switch"
+    if url == "" then
+      switch_ui.prompt(sess)
+    else
+      switch_ui.request(sess, url)
+    end
+  end)
 end
 
 local function update()
@@ -325,7 +387,7 @@ end
 
 local function help(args)
   local kind = (args and args.args ~= "" and vim.trim(args.args)) or "all"
-  local known = { workbench = true, log = true, commit = true, blame = true, conflict = true, signs = true }
+  local known = { workbench = true, log = true, repo = true, commit = true, blame = true, conflict = true, signs = true }
   require("svn.ui.help").open(known[kind] and kind or "all")
 end
 
@@ -376,8 +438,12 @@ local commands = {
   { "SvnStatus", open_workbench, {} },
   { "SvnLog", open_log, { nargs = "*", complete = "file" } },
   { "SvnLogDir", open_log_dir, { nargs = "?", complete = "file" } },
+  { "SvnProps", properties, { nargs = "?", complete = "file" } },
+  { "SvnRepo", repo, { nargs = "?" } },
   { "SvnBlame", blame_cycle, {} },
   { "SvnLineCommit", line_commit, {} },
+  { "SvnBlamePrev", blame_prev, {} },
+  { "SvnSwitch", switch_command, { nargs = "?" } },
   { "SvnUpdate", update, {} },
   { "SvnRevert", revert, { nargs = "*", complete = "file" } },
   { "SvnAdd", add, { nargs = "*", complete = "file" } },
@@ -395,7 +461,7 @@ local commands = {
     help,
     {
       nargs = "?",
-      complete = function() return { "workbench", "log", "commit", "blame", "conflict", "signs" } end,
+      complete = function() return { "workbench", "log", "repo", "commit", "blame", "conflict", "signs" } end,
     },
   },
 }
@@ -411,8 +477,11 @@ vim.keymap.set("n", "<Plug>(svn-workbench)", function() vim.cmd "Svn" end, { des
 vim.keymap.set("n", "<Plug>(svn-log)", function() vim.cmd "SvnLog" end, { desc = "opensvn log" })
 vim.keymap.set("n", "<Plug>(svn-log-repo)", function() vim.cmd "SvnLog --repo" end, { desc = "opensvn WC/external log" })
 vim.keymap.set("n", "<Plug>(svn-log-dir)", function() vim.cmd "SvnLogDir" end, { desc = "opensvn directory log" })
+vim.keymap.set("n", "<Plug>(svn-repo)", function() vim.cmd "SvnRepo" end, { desc = "opensvn repository browser" })
 vim.keymap.set("n", "<Plug>(svn-blame-cycle)", function() vim.cmd "SvnBlame" end, { desc = "opensvn blame cycle" })
 vim.keymap.set("n", "<Plug>(svn-line-commit)", function() vim.cmd "SvnLineCommit" end, { desc = "opensvn commit of current line" })
+vim.keymap.set("n", "<Plug>(svn-blame-prev)", function() vim.cmd "SvnBlamePrev" end, { desc = "opensvn blame previous version" })
+vim.keymap.set("n", "<Plug>(svn-switch)", function() vim.cmd "SvnSwitch" end, { desc = "opensvn switch branch" })
 vim.keymap.set("n", "<Plug>(svn-update)", function() vim.cmd "SvnUpdate" end, { desc = "opensvn update" })
 vim.keymap.set("n", "<Plug>(svn-revert)", function() vim.cmd "SvnRevert" end, { desc = "opensvn revert" })
 vim.keymap.set("n", "<Plug>(svn-resolve)", function() vim.cmd "SvnResolve" end, { desc = "opensvn resolve" })

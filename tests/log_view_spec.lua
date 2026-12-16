@@ -140,6 +140,67 @@ describe("log_view remote history", function()
         and v.ctx.revisions[1].revision == 2
     end, 15000))
   end)
+
+  it("URL-scoped log works without a working copy", function()
+    local env = helpers.create_repo()
+    vim.fn.writefile({ "a" }, env.wc .. "/a.txt")
+    helpers.sh({ "svn", "add", "a.txt" }, { cwd = env.wc })
+    helpers.sh({ "svn", "commit", "-q", "-m", "r1" }, { cwd = env.wc })
+    vim.fn.writefile({ "b" }, env.wc .. "/a.txt")
+    helpers.sh({ "svn", "commit", "-q", "-m", "r2" }, { cwd = env.wc })
+    logview.open(nil, { scope = "url", url = env.url .. "/a.txt", repo_root = env.url, cwd = env.dir, label = "/a.txt" })
+    local view = layout.valid "log"
+    assert.is_truthy(view)
+    local ctx = view.ctx
+    assert.are.equal("url", ctx.scope)
+    assert.is_nil(ctx.session)
+    assert.is_true(helpers.wait_for(function() return #ctx.revisions > 0 end))
+    assert.are.equal(2, ctx.revisions[1].revision)
+    local header = vim.api.nvim_buf_get_lines(ctx.list_buf, 0, 1, false)[1]
+    assert.is_truthy(header:find("URL /a.txt", 1, true))
+    assert.is_true(helpers.wait_for(function()
+      local buf = ctx.combined and ctx.details_buf or ctx.diff_buf
+      local ok, lines = pcall(vim.api.nvim_buf_get_lines, buf, 0, -1, false)
+      return ok and table.concat(lines, "\n"):find("+b", 1, true) ~= nil
+    end))
+
+    local notes = {}
+    local orig_notify = vim.notify
+    vim.notify = function(msg) table.insert(notes, msg) end
+    vim.api.nvim_set_current_win(ctx.list_win)
+    vim.api.nvim_feedkeys("u", "x", false)
+    vim.api.nvim_feedkeys("R", "x", false)
+    vim.api.nvim_feedkeys("P", "x", false)
+    vim.notify = orig_notify
+    assert.is_true(#notes >= 3)
+    for _, m in ipairs(notes) do
+      assert.is_truthy(m:find("working copy", 1, true))
+    end
+  end)
+
+  it("P in a URL-scoped log with a session switches to WC scope", function()
+    local env = helpers.create_repo()
+    vim.fn.writefile({ "a" }, env.wc .. "/a.txt")
+    helpers.sh({ "svn", "add", "a.txt" }, { cwd = env.wc })
+    helpers.sh({ "svn", "commit", "-q", "-m", "r1" }, { cwd = env.wc })
+    helpers.sh({ "svn", "update", "-q" }, { cwd = env.wc })
+    local done, sess = false, nil
+    session.open(env.wc, function(_, s)
+      sess = s
+      done = true
+    end)
+    assert.is_true(helpers.wait_for(function() return done end))
+    logview.open(sess, { scope = "url", url = env.url .. "/a.txt", repo_root = env.url, cwd = env.wc })
+    local view = layout.valid "log"
+    local ctx = view.ctx
+    assert.is_true(helpers.wait_for(function() return #ctx.revisions > 0 end))
+    assert.are.equal("url", ctx.scope)
+    vim.api.nvim_set_current_win(ctx.list_win)
+    vim.api.nvim_feedkeys("P", "x", false)
+    assert.is_true(helpers.wait_for(function()
+      return ctx.scope == "wc" and ctx.target_url == sess.url
+    end))
+  end)
 end)
 
 describe("log_view", function()
@@ -244,8 +305,14 @@ end)
 
 describe("log_view.scope_label", function()
   it("labels file, directory and working-copy scopes", function()
-    assert.are.equal("WC", logview.scope_label { scope = "wc" })
-    assert.are.equal("file a.c", logview.scope_label { scope = "file", path_kind = "file", file_path = "/x/a.c" })
-    assert.are.equal("dir common", logview.scope_label { scope = "file", path_kind = "dir", file_path = "/x/trunk/common" })
+    assert.are.equal("WC /x/wc", logview.scope_label { scope = "wc", session = { root = "/x/wc" } })
+    assert.are.equal("file /x/a.c", logview.scope_label { scope = "file", path_kind = "file", file_path = "/x/a.c" })
+    assert.are.equal("dir /x/trunk/common", logview.scope_label { scope = "file", path_kind = "dir", file_path = "/x/trunk/common" })
+  end)
+
+  it("abbreviates the home directory", function()
+    local home = vim.fn.expand "~"
+    assert.are.equal("WC ~/wc", logview.scope_label { scope = "wc", session = { root = home .. "/wc" } })
+    assert.are.equal("file ~/wc/a.c", logview.scope_label { scope = "file", path_kind = "file", file_path = home .. "/wc/a.c" })
   end)
 end)

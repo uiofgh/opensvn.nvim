@@ -26,6 +26,11 @@ function M.blame_cycle(buf)
   require("svn.ui.blame").cycle(buf or 0)
 end
 
+function M.blame_prev(buf)
+  M.ensure_setup()
+  require("svn.ui.blame_prev").prev(buf or 0)
+end
+
 function M.toggle_signs(buf)
   M.ensure_setup()
   return require("svn.signs").set_layer(buf or 0, "signs")

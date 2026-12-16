@@ -1,6 +1,8 @@
 local cli = require "svn.cli"
 local xml = require "svn.xml"
 local log_model = require "svn.model.log"
+local props_model = require "svn.model.props"
+local list_model = require "svn.model.list"
 local signs = require "svn.signs"
 
 local M = {}
@@ -127,6 +129,29 @@ function M.update(session, opts, cb)
   opts = opts or {}
   local output = {}
   session:run_mutation({ "update", "--accept", opts.accept or "postpone" }, {
+    stream_stdout = function(data)
+      table.insert(output, data)
+      if opts.on_output then opts.on_output(data, false) end
+    end,
+    stream_stderr = function(data)
+      table.insert(output, data)
+      if opts.on_output then opts.on_output(data, true) end
+    end,
+  }, function(res)
+    res.output = table.concat(output)
+    if res.code == 0 then
+      session.remote_count = 0
+      session.remote_checked_at = nil
+      invalidate_wc(session)
+    end
+    if cb then cb(res) end
+  end)
+end
+
+function M.switch(session, url, opts, cb)
+  opts = opts or {}
+  local output = {}
+  session:run_mutation({ "switch", "--accept", opts.accept or "postpone", "--", url }, {
     stream_stdout = function(data)
       table.insert(output, data)
       if opts.on_output then opts.on_output(data, false) end
@@ -287,6 +312,117 @@ function M.search_log(session, target, query, top, bottom, cb)
         return
       end
       if cb then cb(res, revs) end
+    end,
+  })
+end
+
+function M.log_recent(session, limit, cb)
+  cli.run({ "log", "--xml", "-l", tostring(limit), "--", session.url }, {
+    cwd = session.root,
+    on_exit = function(res)
+      if res.code ~= 0 then
+        if cb then cb(res, nil) end
+        return
+      end
+      local ok, revs = pcall(log_model.parse, res.stdout)
+      if not ok then
+        if cb then cb({ code = -1, stderr = revs, stdout = "" }, nil) end
+        return
+      end
+      if cb then cb(res, revs) end
+    end,
+  })
+end
+
+function M.prop_list(session, path, cb)
+  cli.run({ "proplist", "-v", "--xml", "--", path }, {
+    cwd = session.root,
+    on_exit = function(res)
+      if res.code ~= 0 then
+        if cb then cb(res, nil) end
+        return
+      end
+      local ok, props = pcall(props_model.parse, res.stdout)
+      if not ok then
+        if cb then cb({ code = -1, stderr = props, stdout = "" }, nil) end
+        return
+      end
+      if cb then cb(res, props) end
+    end,
+  })
+end
+
+function M.prop_set(session, path, name, value, cb)
+  local file = tempfile()
+  vim.fn.writefile(vim.split(value or "", "\n", { plain = true }), file, "b")
+  session:run_mutation({ "propset", "-F", file, "--", name, path }, nil, function(res)
+    cleanup(file)
+    if cb then cb(res) end
+  end)
+end
+
+function M.prop_delete(session, path, name, cb)
+  session:run_mutation({ "propdel", "--", name, path }, nil, function(res)
+    if cb then cb(res) end
+  end)
+end
+
+local function rev_arg(rev)
+  if rev == nil then return "HEAD" end
+  return tostring(rev)
+end
+
+function M.repo_info(cwd, url, cb)
+  cli.run({ "info", "--xml", "--", url }, {
+    cwd = cwd,
+    on_exit = function(res)
+      if res.code ~= 0 then
+        if cb then cb(res, nil) end
+        return
+      end
+      local ok, root = pcall(xml.parse, res.stdout)
+      if not ok then
+        if cb then cb({ code = -1, stderr = root, stdout = "" }, nil) end
+        return
+      end
+      local entry = xml.find(root, "entry")
+      local repo = entry and xml.find(entry, "repository")
+      local repo_root = xml.text(xml.find(repo, "root"))
+      local resolved_url = xml.text(xml.find(entry, "url"))
+      if repo_root == "" or resolved_url == "" then
+        if cb then
+          cb({ code = -1, stderr = "Unable to resolve repository information for " .. url, stdout = "" }, nil)
+        end
+        return
+      end
+      if cb then cb(res, { url = resolved_url, repo_root = repo_root }) end
+    end,
+  })
+end
+
+function M.list_url(cwd, url, rev, cb)
+  cli.run({ "list", "--xml", "--depth", "immediates", "-r", rev_arg(rev), "--", url }, {
+    cwd = cwd,
+    on_exit = function(res)
+      if res.code ~= 0 then
+        if cb then cb(res, nil) end
+        return
+      end
+      local ok, parsed = pcall(list_model.parse, res.stdout)
+      if not ok then
+        if cb then cb({ code = -1, stderr = parsed, stdout = "" }, nil) end
+        return
+      end
+      if cb then cb(res, parsed) end
+    end,
+  })
+end
+
+function M.cat_url(cwd, url, rev, cb)
+  cli.run({ "cat", "-r", rev_arg(rev), "--", url }, {
+    cwd = cwd,
+    on_exit = function(res)
+      if cb then cb(res) end
     end,
   })
 end

@@ -233,4 +233,60 @@ describe("actions", function()
     assert.is_true(#got > 0)
     assert.are.equal(vim.uv.fs_realpath(env.wc .. "/a.txt"), got[1].path)
   end)
+
+  it("lists recent server log messages newest first", function()
+    local env = helpers.create_repo()
+    vim.fn.writefile({ "a" }, env.wc .. "/a.txt")
+    helpers.sh({ "svn", "add", "a.txt" }, { cwd = env.wc })
+    helpers.sh({ "svn", "commit", "-q", "-m", "first message" }, { cwd = env.wc })
+    vim.fn.writefile({ "changed" }, env.wc .. "/a.txt")
+    helpers.sh({ "svn", "commit", "-q", "-m", "second message" }, { cwd = env.wc })
+    local s = open_session(env.wc)
+    local done, res, revs = false, nil, nil
+    actions.log_recent(s, 10, function(r, list)
+      res, revs = r, list
+      done = true
+    end)
+    assert.is_true(helpers.wait_for(function() return done end))
+    assert.are.equal(0, res.code)
+    assert.is_truthy(revs)
+    assert.are.equal("second message", revs[1].message)
+    assert.are.equal("first message", revs[2].message)
+  end)
+
+  it("resolves repo info, lists URL directories and reads URL files", function()
+    local env = helpers.create_repo()
+    vim.fn.writefile({ "hello" }, env.wc .. "/a.txt")
+    helpers.sh({ "svn", "add", "a.txt" }, { cwd = env.wc })
+    helpers.sh({ "svn", "commit", "-q", "-m", "r1" }, { cwd = env.wc })
+    vim.fn.writefile({ "hello again" }, env.wc .. "/a.txt")
+    helpers.sh({ "svn", "commit", "-q", "-m", "r2" }, { cwd = env.wc })
+
+    local done, res, info = false, nil, nil
+    actions.repo_info(env.dir, env.url, function(r, i)
+      res, info, done = r, i, true
+    end)
+    assert.is_true(helpers.wait_for(function() return done end))
+    assert.are.equal(0, res.code)
+    assert.are.equal(env.url, info.repo_root)
+    assert.are.equal(env.url, info.url)
+
+    done, res, info = false, nil, nil
+    actions.list_url(env.dir, env.url, nil, function(r, parsed)
+      res, info, done = r, parsed, true
+    end)
+    assert.is_true(helpers.wait_for(function() return done end))
+    assert.are.equal(0, res.code)
+    assert.are.equal(1, #info.entries)
+    assert.are.equal("a.txt", info.entries[1].name)
+    assert.are.equal(env.url .. "/a.txt", info.entries[1].url)
+
+    done, res = false, nil
+    actions.cat_url(env.dir, env.url .. "/a.txt", 1, function(r)
+      res, done = r, true
+    end)
+    assert.is_true(helpers.wait_for(function() return done end))
+    assert.are.equal(0, res.code)
+    assert.are.equal("hello\n", res.stdout)
+  end)
 end)

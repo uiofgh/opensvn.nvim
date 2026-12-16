@@ -54,17 +54,21 @@ function M.format(line, opts, message)
   return text
 end
 
-local function available_width(st)
-  local width = st.opts.max_width or 60
-  local win = vim.fn.bufwinid(st.buf)
+function M.annotation_width(buf, opts)
+  opts = opts or config.get().blame
+  local width = opts.max_width or 60
+  local win = vim.fn.bufwinid(buf)
   if win ~= -1 then
     width = math.min(width, math.max(20, vim.api.nvim_win_get_width(win) - 8))
   end
   return width
 end
 
+local function available_width(st)
+  return M.annotation_width(st.buf, st.opts)
+end
+
 local function clear_marks(st)
-  st.rendered_mode = nil
   if vim.api.nvim_buf_is_valid(st.buf) then
     vim.api.nvim_buf_clear_namespace(st.buf, st.ns, 0, -1)
   end
@@ -99,39 +103,22 @@ local function render_current(st)
   elseif st.loading then
     set_mark(st, row, "blame loading…", "Comment")
   end
-  st.rendered_mode = "current"
 end
 
-local function render_full(st)
-  if st.mode ~= "full" then return end
-  clear_marks(st)
-  if not st.lines then
-    if st.loading then
-      local row = cursor_row(st)
-      if row then set_mark(st, row, "blame loading…", "Comment") end
-    end
+function M.fetch_messages(file, revisions, cb)
+  local unique = {}
+  for _, rev in ipairs(revisions or {}) do
+    if rev then unique[rev] = true end
+  end
+  local list = {}
+  for rev in pairs(unique) do
+    table.insert(list, rev)
+  end
+  table.sort(list)
+  if #list == 0 then
+    if cb then cb {} end
     return
   end
-  local width = available_width(st)
-  for i, line in ipairs(st.lines) do
-    local msg = line.revision and st.messages[line.revision] or nil
-    local text = M.format(line, vim.tbl_extend("force", {}, st.opts, { max_width = width }), msg)
-    set_mark(st, i, text, line.is_local and "SvnBlameLocal" or "SvnBlame")
-  end
-  st.rendered_mode = "full"
-end
-
-local function fetch_messages(st)
-  local seen, list = {}, {}
-  for _, line in pairs(st.lines or {}) do
-    if line.revision and not seen[line.revision] then
-      seen[line.revision] = true
-      table.insert(list, line.revision)
-    end
-  end
-  if #list == 0 then return end
-  table.sort(list)
-  local file = vim.api.nvim_buf_get_name(st.buf)
   local args = { "log", "--xml" }
   for _, rev in ipairs(list) do
     table.insert(args, "-r")
@@ -139,24 +126,36 @@ local function fetch_messages(st)
   end
   table.insert(args, "--")
   table.insert(args, file)
-  local gen = st.gen
   cli.run(args, {
     cwd = vim.fs.dirname(file),
     on_exit = function(res)
-      if gen ~= st.gen then return end
       if res.code ~= 0 then return end
       local ok, entries = pcall(log_model.parse, res.stdout)
       if not ok then return end
+      local messages = {}
       for _, entry in ipairs(entries) do
-        st.messages[entry.revision] = entry.message
+        messages[entry.revision] = entry.message
       end
-      if st.mode == "current" then
-        render_current(st)
-      elseif st.mode == "full" then
-        render_full(st)
-      end
+      if cb then cb(messages) end
     end,
   })
+end
+
+local function fetch_messages(st)
+  local list = {}
+  for _, line in pairs(st.lines or {}) do
+    if line.revision then table.insert(list, line.revision) end
+  end
+  if #list == 0 then return end
+  local file = vim.api.nvim_buf_get_name(st.buf)
+  local gen = st.gen
+  M.fetch_messages(file, list, function(messages)
+    if gen ~= st.gen then return end
+    for rev, msg in pairs(messages) do
+      st.messages[rev] = msg
+    end
+    if st.mode == "current" then render_current(st) end
+  end)
 end
 
 local function fetch(st)
@@ -171,7 +170,6 @@ local function fetch(st)
   st.loading = true
   st.messages = st.messages or {}
   if st.mode == "current" then render_current(st) end
-  if st.mode == "full" then render_full(st) end
   cli.run({ "blame", "--xml", "--", file }, {
     cwd = vim.fs.dirname(file),
     on_exit = function(res)
@@ -200,17 +198,13 @@ local function fetch(st)
       st.manual = false
       st.lines = lines
       st.messages = {}
-      if st.mode == "current" then
-        render_current(st)
-      elseif st.mode == "full" then
-        render_full(st)
-      end
+      if st.mode == "current" then render_current(st) end
       fetch_messages(st)
     end,
   })
 end
 
-local function open_line_revision(buf, line)
+local function open_line_revision(file, line)
   if not line then
     notify "No blame information for this line"
     return
@@ -219,7 +213,6 @@ local function open_line_revision(buf, line)
     notify "Uncommitted line has no revision"
     return
   end
-  local file = vim.api.nvim_buf_get_name(buf)
   require("svn.session").open(file, function(err, sess)
     if err then
       notify("Not an svn working copy", vim.log.levels.ERROR)
@@ -249,7 +242,6 @@ local function setup_autocmds(st)
     callback = function()
       st.lines = nil
       st.messages = {}
-      st.rendered_mode = nil
       st.failed = false
       if M.global_mode ~= "off" then
         st.mode = M.global_mode
@@ -298,12 +290,7 @@ local function apply_buffer(buf, mode, manual)
   st.mode = mode
   st.manual = manual or false
   if st.lines then
-    if mode == "full" then
-      if st.rendered_mode ~= "full" then render_full(st) end
-    else
-      if st.rendered_mode == "full" then clear_marks(st) end
-      render_current(st)
-    end
+    render_current(st)
   else
     fetch(st)
   end
@@ -367,10 +354,6 @@ function M.cycle(buf)
     ensure_entry_autocmd()
     notify "Blame: current line (all file buffers)"
     apply_open_windows("current", buf, true)
-  elseif M.global_mode == "current" then
-    M.global_mode = "full"
-    notify "Blame: whole file (all file buffers)"
-    apply_open_windows("full", buf, false)
   else
     M.global_mode = "off"
     for _, st in pairs(states) do
@@ -384,6 +367,12 @@ end
 function M.line_commit(buf)
   if not buf or buf == 0 then buf = vim.api.nvim_get_current_buf() end
   require("svn").ensure_setup()
+  local prev = require "svn.ui.blame_prev"
+  local prev_file, prev_line = prev.view_line(buf)
+  if prev_file then
+    open_line_revision(prev_file, prev_line)
+    return
+  end
   local name = vim.api.nvim_buf_get_name(buf)
   if name == "" or vim.bo[buf].buftype ~= "" then
     notify("Line commit needs a file buffer", vim.log.levels.WARN)
@@ -399,7 +388,7 @@ function M.line_commit(buf)
   local st = state_for(buf)
   st.opts = config.get().blame
   if st.lines then
-    open_line_revision(buf, st.lines[row])
+    open_line_revision(name, st.lines[row])
     return
   end
   if st.loading then
@@ -426,12 +415,8 @@ function M.line_commit(buf)
       end
       st.lines = lines
       st.messages = st.messages or {}
-      if st.mode == "current" then
-        render_current(st)
-      elseif st.mode == "full" then
-        render_full(st)
-      end
-      open_line_revision(buf, lines[row])
+      if st.mode == "current" then render_current(st) end
+      open_line_revision(name, lines[row])
     end,
   })
 end

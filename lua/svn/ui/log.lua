@@ -133,9 +133,29 @@ function M.glob_to_vim(glob)
 end
 
 function M.scope_label(ctx)
-  if ctx.scope == "wc" then return "WC" end
+  if ctx.scope == "wc" then
+    return "WC " .. vim.fn.fnamemodify(ctx.session.root, ":~")
+  end
+  if ctx.scope == "url" then
+    local label = ctx.label
+    if not label and ctx.repo_root and ctx.target_url then
+      if ctx.target_url == ctx.repo_root then
+        label = "/"
+      elseif ctx.target_url:sub(1, #ctx.repo_root + 1) == ctx.repo_root .. "/" then
+        label = "/" .. ctx.target_url:sub(#ctx.repo_root + 2)
+      else
+        label = ctx.target_url
+      end
+    end
+    return "URL " .. (label or ctx.target_url or "?")
+  end
   local kind = ctx.path_kind == "dir" and "dir" or "file"
-  return kind .. " " .. vim.fn.fnamemodify(ctx.file_path or "?", ":t")
+  return kind .. " " .. vim.fn.fnamemodify(ctx.file_path or "?", ":~")
+end
+
+local function base_revision(ctx)
+  if ctx.scope == "url" then return nil end
+  return ctx.session and ctx.session.revision or nil
 end
 
 local function update_winbar(ctx)
@@ -145,7 +165,7 @@ local function update_winbar(ctx)
   if ctx.search_query then
     search = (" · search:%s · %d matches"):format(render.truncate_middle(ctx.search_query, 30), #ctx.revisions)
   end
-  local busy = ctx.session.busy and " · busy…" or ""
+  local busy = (ctx.session and ctx.session.busy) and " · busy…" or ""
   local loading = ctx.loading and (ctx.search_query and " · searching…" or " · loading…") or ""
   local range = ""
   if not ctx.loading and ctx.revisions[1] then
@@ -153,7 +173,8 @@ local function update_winbar(ctx)
     local bottom = ctx.revisions[#ctx.revisions].revision
     range = top == bottom and (" · r" .. top) or (" · r" .. top .. ".." .. bottom)
   end
-  local base = ctx.session.revision and ctx.session.revision > 0 and (" · base r" .. ctx.session.revision) or ""
+  local base_rev = base_revision(ctx)
+  local base = base_rev and base_rev > 0 and (" · base r" .. base_rev) or ""
   render.winbar(ctx.list_win, ("SVN log · %s%s%s%s%s%s · ? help"):format(scope, range, base, search, loading, busy))
   if ctx.details_win and vim.api.nvim_win_is_valid(ctx.details_win) then
     render.winbar(ctx.details_win, "commit details · ? help")
@@ -202,7 +223,7 @@ end
 local function render_list(ctx)
   if not vim.api.nvim_buf_is_valid(ctx.list_buf) then return end
   local width = vim.api.nvim_win_get_width(ctx.list_win)
-  local body, body_marks, line_to_rev, rev_to_line = M.build_rows(ctx.revisions, width, ctx.session.revision)
+  local body, body_marks, line_to_rev, rev_to_line = M.build_rows(ctx.revisions, width, base_revision(ctx))
   if #body == 0 then
     if ctx.search_query then
       if ctx.loading then
@@ -273,7 +294,7 @@ local function fetch_diff(ctx, rev, repo_path)
   else
     render_diff(ctx, { lines = { "Loading diff…" } })
   end
-  actions.diff_rev(ctx.session, rev, repo_path, function(res)
+  actions.diff_rev(ctx.origin, rev, repo_path, function(res)
     if gen ~= ctx.diff_gen then return end
     if not ctx.current_rev or ctx.current_rev.revision ~= rev or ctx.selected_path ~= repo_path then return end
     local built
@@ -350,7 +371,7 @@ local function load_page(ctx, append)
   table.insert(args, ctx.target_url)
   local gen = ctx.gen
   cli.run(args, {
-    cwd = ctx.session.root,
+    cwd = ctx.cwd,
     on_exit = function(res)
       if gen ~= ctx.gen then return end
       ctx.loading = false
@@ -415,7 +436,7 @@ local function search_fetch(ctx, auto_continue)
   update_winbar(ctx)
   render_list(ctx)
   local gen = ctx.gen
-  actions.search_log(ctx.session, ctx.target_url, ctx.search_query, top, bottom, function(res, revs)
+  actions.search_log(ctx.origin, ctx.target_url, ctx.search_query, top, bottom, function(res, revs)
     if gen ~= ctx.gen then return end
     ctx.loading = false
     if not revs then
@@ -457,7 +478,7 @@ local function start_search(ctx, query)
   ctx.loading = true
   render_list(ctx)
   update_winbar(ctx)
-  actions.head_revision(ctx.session, ctx.target_url, function(res)
+  actions.head_revision(ctx.origin, ctx.target_url, function(res)
     if gen ~= ctx.gen then return end
     ctx.loading = false
     if res.code ~= 0 or not res.revision then
@@ -524,7 +545,7 @@ local function resolve_file_url(ctx, cb)
     cb(nil)
     return
   end
-  actions.file_url(ctx.session, ctx.file_path, function(res)
+  actions.file_url(ctx.origin, ctx.file_path, function(res)
     if res.code ~= 0 or not res.url or res.url == "" then
       vim.notify("Not a versioned path: " .. ctx.file_path, vim.log.levels.ERROR, { title = "opensvn" })
       cb(nil)
@@ -542,6 +563,9 @@ local function set_target(ctx, cb)
       ctx.target_url = url
       if cb then cb() end
     end)
+  elseif ctx.scope == "url" then
+    ctx.target_url = ctx.url
+    if cb then cb() end
   else
     ctx.target_url = ctx.session.url
     if cb then cb() end
@@ -582,12 +606,22 @@ end
 local function log_up(ctx)
   if ctx.scope == "wc" then
     ascend_wc(ctx)
+  elseif ctx.scope == "url" then
+    if ctx.session then
+      switch_to_wc(ctx)
+    else
+      vim.notify("URL scope has no working copy; press S to open a path", vim.log.levels.WARN, { title = "opensvn" })
+    end
   else
     switch_to_wc(ctx)
   end
 end
 
 local function do_update(ctx)
+  if not ctx.session then
+    vim.notify("Update needs a working copy; press S to open a log from a working copy", vim.log.levels.WARN, { title = "opensvn" })
+    return
+  end
   if ctx.session.busy then
     vim.notify("Another SVN operation is in progress", vim.log.levels.WARN, { title = "opensvn" })
     return
@@ -626,7 +660,7 @@ local function do_update(ctx)
 end
 
 local function prompt_scope(ctx)
-  local base = ctx.scope == "wc" and ctx.session.root or (ctx.file_path or ctx.session.root)
+  local base = ctx.file_path or (ctx.session and ctx.session.root) or ctx.cwd
   vim.ui.input({ prompt = "Open log for path: ", default = base }, function(input)
     if input == nil then return end
     input = vim.trim(input)
@@ -678,6 +712,10 @@ local function handle_merge_result(ctx, res, out, label)
 end
 
 local function merge_rev(ctx)
+  if not ctx.session then
+    vim.notify("Reverse-merge needs a working copy; press S to open a log from a working copy", vim.log.levels.WARN, { title = "opensvn" })
+    return
+  end
   local rev = ctx.current_rev
   if not rev then return end
   local label = "Reverse-merge r" .. rev.revision
@@ -693,6 +731,10 @@ local function merge_rev(ctx)
 end
 
 local function merge_file(ctx)
+  if not ctx.session then
+    vim.notify("Reverse-merge needs a working copy; press S to open a log from a working copy", vim.log.levels.WARN, { title = "opensvn" })
+    return
+  end
   local rev = ctx.current_rev
   local path = ctx.selected_path
   if not rev or not path then
@@ -734,6 +776,9 @@ local function setup_keymaps(ctx)
     map(buf, "c", function() clear_search(ctx) end, "Clear search")
     map(buf, "u", function() do_update(ctx) end, "Update working copy")
     map(buf, "P", function() log_up(ctx) end, "WC scope / parent working copy")
+    map(buf, "B", function()
+      require("svn.ui.repo").open { session = ctx.session, url = ctx.target_url, cwd = ctx.cwd }
+    end, "Repository browser")
     map(buf, "S", function() prompt_scope(ctx) end, "Open log for path")
     map(buf, "q", close, "Close")
     map(buf, "R", function() merge_rev(ctx) end, "Reverse-merge revision")
@@ -845,10 +890,12 @@ local function create_view(ctx)
   vim.api.nvim_set_current_win(ctx.list_win)
   if config.get().keymaps.log then setup_keymaps(ctx) end
   setup_autocmds(ctx)
-  ctx.unsubscribe = ctx.session:subscribe(function(event)
-    if not layout.valid(VIEW) then return end
-    if event == "busy" then update_winbar(ctx) end
-  end)
+  if ctx.session then
+    ctx.unsubscribe = ctx.session:subscribe(function(event)
+      if not layout.valid(VIEW) then return end
+      if event == "busy" then update_winbar(ctx) end
+    end)
+  end
   update_winbar(ctx)
 end
 
@@ -858,9 +905,16 @@ function M.open(session, opts)
   if layout.valid(VIEW) then layout.close_view(VIEW) end
   local stat = opts.file_path and vim.uv.fs_stat(opts.file_path)
   local path_kind = (stat and stat.type == "directory") and "dir" or "file"
+  local cwd = (session and session.root) or opts.cwd or vim.uv.cwd()
+  local repo_root = (session and session.repo_root) or opts.repo_root
   local ctx = {
     session = session,
-    scope = opts.scope or (opts.file_path and "file") or "wc",
+    origin = session or { root = cwd, repo_root = repo_root },
+    cwd = cwd,
+    repo_root = repo_root,
+    url = opts.url,
+    label = opts.label,
+    scope = opts.scope or (opts.file_path and "file") or (opts.url and "url") or "wc",
     file_path = opts.file_path,
     path_kind = path_kind,
     pinned_rev = opts.revision,
