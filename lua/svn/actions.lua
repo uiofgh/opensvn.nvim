@@ -148,6 +148,29 @@ function M.update(session, opts, cb)
   end)
 end
 
+function M.switch(session, url, opts, cb)
+  opts = opts or {}
+  local output = {}
+  session:run_mutation({ "switch", "--accept", opts.accept or "postpone", "--", url }, {
+    stream_stdout = function(data)
+      table.insert(output, data)
+      if opts.on_output then opts.on_output(data, false) end
+    end,
+    stream_stderr = function(data)
+      table.insert(output, data)
+      if opts.on_output then opts.on_output(data, true) end
+    end,
+  }, function(res)
+    res.output = table.concat(output)
+    if res.code == 0 then
+      session.remote_count = 0
+      session.remote_checked_at = nil
+      invalidate_wc(session)
+    end
+    if cb then cb(res) end
+  end)
+end
+
 function M.merge_rev(session, rev, opts, cb)
   opts = opts or {}
   local source = session.url .. "@" .. rev

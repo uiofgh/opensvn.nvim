@@ -427,12 +427,25 @@ local function setup_keymaps(ctx)
     if ctx.augroup then pcall(vim.api.nvim_del_augroup_by_id, ctx.augroup) end
     layout.close_view(VIEW)
   end
+  local function switch_here()
+    if not ctx.session then
+      vim.notify("Switch needs a working copy", vim.log.levels.WARN, { title = "opensvn" })
+      return
+    end
+    local entry = ctx.selected_entry
+    if not entry or entry.kind ~= "dir" then
+      vim.notify("Select a directory to switch to", vim.log.levels.WARN, { title = "opensvn" })
+      return
+    end
+    require("svn.ui.switch").request(ctx.session, entry.url)
+  end
   local function common(buf)
     map(buf, "?", function() help.open "repo" end, "Help")
     map(buf, "@", function() prompt_revision(ctx) end, "Choose revision")
     map(buf, "r", function() reload(ctx) end, "Reload directory")
     map(buf, "y", function() yank_url(ctx) end, "Yank URL")
     map(buf, "L", function() open_log(ctx) end, "Open path log")
+    map(buf, "s", switch_here, "Switch working copy to directory")
     map(buf, "q", close, "Close")
     map(buf, "<Tab>", function() layout.focus_cycle(panes) end, "Cycle panes")
     map(buf, "<S-Tab>", function() layout.focus_reverse_cycle(panes) end, "Cycle panes")

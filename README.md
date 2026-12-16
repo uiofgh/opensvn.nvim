@@ -14,6 +14,7 @@ Requires Neovim ≥ 0.10 and the `svn` command-line client (≥ 1.8). No runtime
 - **Blame** (`:SvnBlame`): toggle current-line blame virtual text (`author · date · revision · log excerpt`); `gB` opens the blamed revision; `:SvnBlamePrev` traces the current line back to the previous version in a read-only annotated view.
 - **Line signs**: gitsigns-style signs for versioned files (add/change/delete/topdelete/changedelete) updated live while typing from a cached BASE (`vim.diff`, no svn process per keystroke), optional `numhl`/`linehl`, `]c`/`[c` hunk navigation, floating hunk preview and undoable buffer-level reset. Unversioned, binary and oversized files are skipped.
 - **Update** (`:SvnUpdate` or `u` in the workbench): streaming `svn update --accept postpone`, conflict surfacing, manual remote check.
+- **Switch** (`:SvnSwitch [url]` or `W` in the workbench): switch the working copy to another URL with `svn switch --accept postpone`. Without a URL, a floating picker lists `/trunk`, `/branches/*`, `/tags/*` and `/dev/*`; `s` in the repository browser switches to the selected directory.
 - **Conflicts**: native Neovim diff layout with LOCAL/BASE/REMOTE panes and an editable merged result; quick `mine-full` / `base` / `theirs-full` accepts; tree conflicts can be marked resolved.
 - **Local revert**: revert selected status entries with a specific confirmation.
 
@@ -33,7 +34,7 @@ With lazy.nvim from GitHub:
 {
   "uiofgh/opensvn.nvim",
   config = function() require("svn").setup() end,
-  cmd = { "Svn", "SvnLog", "SvnRepo", "SvnBlame", "SvnBlamePrev", "SvnUpdate", "SvnRevert", "SvnResolve", "SvnCheckRemote" },
+  cmd = { "Svn", "SvnLog", "SvnRepo", "SvnBlame", "SvnBlamePrev", "SvnUpdate", "SvnSwitch", "SvnRevert", "SvnResolve", "SvnCheckRemote" },
   keys = {
     { "<leader>gv", "<cmd>Svn<cr>", desc = "SVN workbench" },
     { "<leader>gl", "<cmd>SvnLog --repo<cr>", desc = "SVN log (WC/external root)" },
@@ -102,6 +103,7 @@ Highlight groups (`SvnModified`, `SvnAdded`, `SvnConflict`, `SvnBlame`, `SvnDiff
 | `:SvnLineCommit` | Open the commit record of the line under the cursor (works without enabling blame) |
 | `:SvnBlamePrev` | Open the previous version (rN-1) of the file for the cursor line's blame revision rN in a read-only annotated view |
 | `:SvnUpdate` | Update the working copy to HEAD (`--accept postpone`) with streaming output |
+| `:SvnSwitch [url]` | Switch the working copy to `url` (with confirmation and streaming output); without an argument open the branch picker |
 | `:SvnRevert [paths…]` | Revert local changes (current file when no paths) with confirmation |
 | `:SvnAdd [paths…]` | `svn add` paths (directories are added recursively) |
 | `:SvnRemove [paths…]` | Schedule deletion (`svn rm`) for paths |
@@ -113,7 +115,7 @@ Highlight groups (`SvnModified`, `SvnAdded`, `SvnConflict`, `SvnBlame`, `SvnDiff
 
 Inside any TUI view, `?` opens that view's key help. `:SvnHelp` (no argument) opens the full reference, including commands, all view keymaps and blame.
 
-`<Plug>` mappings: `<Plug>(svn-workbench)`, `<Plug>(svn-log)`, `<Plug>(svn-log-repo)`, `<Plug>(svn-log-dir)`, `<Plug>(svn-repo)`, `<Plug>(svn-blame-cycle)`, `<Plug>(svn-line-commit)`, `<Plug>(svn-blame-prev)`, `<Plug>(svn-update)`, `<Plug>(svn-revert)`, `<Plug>(svn-resolve)`, `<Plug>(svn-check-remote)`, `<Plug>(svn-help)`, `<Plug>(svn-hunk-next)`, `<Plug>(svn-hunk-prev)`, `<Plug>(svn-hunk-preview)`, `<Plug>(svn-hunk-reset)`, `<Plug>(svn-buffer-reset)`, `<Plug>(svn-signs-toggle)`.
+`<Plug>` mappings: `<Plug>(svn-workbench)`, `<Plug>(svn-log)`, `<Plug>(svn-log-repo)`, `<Plug>(svn-log-dir)`, `<Plug>(svn-repo)`, `<Plug>(svn-blame-cycle)`, `<Plug>(svn-line-commit)`, `<Plug>(svn-blame-prev)`, `<Plug>(svn-update)`, `<Plug>(svn-switch)`, `<Plug>(svn-revert)`, `<Plug>(svn-resolve)`, `<Plug>(svn-check-remote)`, `<Plug>(svn-help)`, `<Plug>(svn-hunk-next)`, `<Plug>(svn-hunk-prev)`, `<Plug>(svn-hunk-preview)`, `<Plug>(svn-hunk-reset)`, `<Plug>(svn-buffer-reset)`, `<Plug>(svn-signs-toggle)`.
 
 ## Workbench keys
 
@@ -135,6 +137,7 @@ Inside any TUI view, `?` opens that view's key help. `:SvnHelp` (no argument) op
 | `L` | Open the log view (working-copy scope) |
 | `B` | Open the repository browser (repository root) |
 | `P` | Open the parent working copy (e.g. nested `script` → outer `project`); repeats climb further |
+| `W` | Switch branch/URL (`svn switch`); opens the branch picker |
 | `p` | Open the property viewer/editor for the current entry |
 | `I` | Ignore the current unversioned entry (exact name, recursive, extension or custom pattern) |
 | `za` / `zc` / `zo` / `zM` / `zR` | Fold controls |
@@ -194,12 +197,17 @@ Reverse merges leave local modifications for review; they are not committed auto
 | `r` | Reload the current directory |
 | `y` | Yank the selected entry URL (`url@<rev>` when a revision is pinned) |
 | `L` | Open the selected path's log view in URL scope |
+| `s` | Switch the working copy to the selected directory URL (requires a working copy) |
 | `Tab` / `<S-Tab>` | Cycle panes |
 | `?` / `q` | Help / close |
 
 Rows show `▸` for directories, a human-readable size for files, and the last-changed revision/author/date. Selecting a file previews it with `svn cat` at the browsed revision, with filetype-based syntax highlighting; binary files show a placeholder and files over `repo.preview_max_bytes` show `File too large to preview`. Directory rows show a summary instead. Files are decoded with the `encoding.fallback` chain like diffs.
 
 `L` opens the path's history in the log view using a URL scope: it works without a working copy, and session keys there (`u`, `R`, `gf`) notify when no working copy is available. With a working copy present they keep acting on it, and `P` switches back to the working-copy scope.
+
+## Switch (branch)
+
+`:SvnSwitch [url]` (or `<Plug>(svn-switch)`) switches the working-copy root to another URL with `svn switch --accept postpone`. With a URL argument it switches to that URL directly. Without an argument (or `W` in the workbench) it opens a floating branch picker listing `/trunk`, `/branches/*`, `/tags/*` and `/dev/*` discovered via `svn list`; the current branch is marked `(current)`. Every switch asks for confirmation and streams output in the existing output split; on success the session refreshes, open buffers run `checktime`, conflicts are reported and an open workbench refreshes. In the repository browser, `s` switches the working copy to the selected directory.
 
 ## Commit flow
 
@@ -300,7 +308,7 @@ Tests use plenary.nvim as a test-only dependency (`PLENARY_PATH`, default `~/.lo
 
 ## Limitations
 
-- No lock/unlock, switch/relocate, cleanup, revision graph, image diffs, property-conflict UI, or externals grouping.
+- No lock/unlock, relocate, cleanup, revision graph, image diffs, property-conflict UI, or externals grouping.
 - Reverse merge requires network access and a non-mixed working copy.
 - Whole-file blame on very large files is cached but the first run may take a moment.
 - No staging area: hunk/buffer reset edits the buffer (undo with `u`); it is not `svn revert`.

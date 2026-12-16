@@ -10,6 +10,7 @@ CONTENTS                                                     *opensvn-contents*
   5. Workbench ...........................................|opensvn-workbench|
   6. Log view ............................................|opensvn-log|
   7. Repository browser ..................................|opensvn-repo|
+  7.1 Switch .............................................|opensvn-switch|
   8. Commit ..............................................|opensvn-commit|
   9. Properties ..........................................|opensvn-properties|
  10. Blame ...............................................|opensvn-blame|
@@ -31,6 +32,7 @@ opensvn.nvim is an SVN TUI for Neovim built on Neovim 0.10+ features and the
   - blame virtual text;
   - gitsigns-style line signs with hunk navigation, preview and reset;
   - update with streaming output;
+  - switch branch URL with a standard-layout branch picker (:SvnSwitch);
   - conflict resolution using Neovim's native diff layout;
   - local revert, add and schedule-delete.
 
@@ -55,7 +57,7 @@ Using lazy.nvim:
   {
     "uiofgh/opensvn.nvim",
     config = function() require("svn").setup() end,
-    cmd = { "Svn", "SvnLog", "SvnBlame", "SvnUpdate" },
+    cmd = { "Svn", "SvnLog", "SvnBlame", "SvnUpdate", "SvnSwitch" },
     keys = {
       { "<leader>gv", "<cmd>Svn<cr>", desc = "SVN workbench" },
       { "<leader>gl", "<cmd>SvnLog<cr>", desc = "SVN log" },
@@ -127,6 +129,13 @@ buffer-local keys; map <Plug>s or the public API from your configuration.
 :SvnUpdate              Update the working copy to HEAD with `--accept
                         postpone`, streaming output into a scratch split.
 
+                                                                *:SvnSwitch*
+:SvnSwitch [url]        Switch the working-copy root to `url` with `svn
+                        switch --accept postpone` (confirmation + streaming
+                        output). Without an argument, open the branch picker
+                        listing `/trunk`, `/branches/*`, `/tags/*` and
+                        `/dev/*`.
+
                                                                 *:SvnRevert*
 :SvnRevert [paths...]   Revert local changes with a specific confirmation.
                         Uses the current file when no paths are given.
@@ -164,7 +173,7 @@ buffer-local keys; map <Plug>s or the public API from your configuration.
 Plug mappings:
   <Plug>(svn-workbench)   <Plug>(svn-log)       <Plug>(svn-log-repo)
   <Plug>(svn-log-dir)     <Plug>(svn-repo)      <Plug>(svn-blame-cycle)
-  <Plug>(svn-line-commit) <Plug>(svn-blame-prev) <Plug>(svn-update) <Plug>(svn-revert)
+  <Plug>(svn-line-commit) <Plug>(svn-blame-prev) <Plug>(svn-update) <Plug>(svn-switch) <Plug>(svn-revert)
   <Plug>(svn-resolve)     <Plug>(svn-check-remote) <Plug>(svn-help)
   <Plug>(svn-hunk-next)   <Plug>(svn-hunk-prev) <Plug>(svn-hunk-preview)
   <Plug>(svn-hunk-reset)  <Plug>(svn-buffer-reset) <Plug>(svn-signs-toggle)
@@ -192,6 +201,7 @@ preview on the right. Narrow terminals stack the diff below the list.
   L          open the log view (working-copy scope)
   B          open the repository browser (repository root)
   P          open the parent working copy (nested checkouts; repeats climb)
+  W          switch branch/URL (svn switch); opens the branch picker
   p          open the property viewer/editor for the current entry
   I          ignore the current unversioned entry (exact name, recursive,
              extension pattern, or custom pattern)
@@ -303,6 +313,7 @@ instead of leaving an empty error view.
   r                reload the current directory
   y                yank the selected entry URL (url@rev when pinned)
   L                open the selected path's log view in URL scope
+  s                switch the working copy to the selected directory
   <Tab>            cycle panes
   ? / q            help / close
 
@@ -310,6 +321,20 @@ instead of leaving an empty error view.
 there (`u`, `R`, `gf`) notify when no working copy is available. With a
 working copy present they keep acting on it, and `P` switches back to the
 working-copy scope.
+
+==============================================================================
+7.1 SWITCH                                                   *opensvn-switch*
+
+`:SvnSwitch [url]` (or <Plug>(svn-switch)) switches the working-copy root to
+another URL with `svn switch --accept postpone`. Without a URL (or `W` in the
+workbench) a floating picker lists `/trunk`, `/branches/*`, `/tags/*` and
+`/dev/*` discovered via `svn list`; the current branch is marked `(current)`.
+Every switch asks for confirmation and streams output in a scratch split; on
+success the session refreshes, open buffers run `checktime`, conflicts are
+reported and an open workbench refreshes.
+
+In the repository browser, `s` switches the working copy to the selected
+directory URL. Switching requires a working copy and a directory selection.
 
 ==============================================================================
 8. COMMIT                                                    *opensvn-commit*
